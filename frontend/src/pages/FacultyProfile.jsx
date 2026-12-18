@@ -1,11 +1,12 @@
 import React, { useContext, useState } from "react";
 import { AuthContext } from "../context/AuthContext";
 import { toast } from "react-hot-toast";
-import NexusModal from "../components/NexusModal";
+import { roleLabel } from "../utils/labels";
+import Avatar from "../components/Avatar";
+import Modal from "../components/Modal";
 
 const Settings = () => {
-  const { user, logout, updateProfile, deleteAccount } =
-    useContext(AuthContext);
+  const { user, updateProfile, deleteAccount } = useContext(AuthContext);
   const [isEditMode, setIsEditMode] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -18,7 +19,6 @@ const Settings = () => {
     newPassword: "",
   });
 
-  // Sync form data when user context updates
   React.useEffect(() => {
     if (user) {
       setFormData((prev) => ({
@@ -34,9 +34,12 @@ const Settings = () => {
     setIsDeleting(true);
     try {
       await deleteAccount();
-      toast.success("Account deleted successfully");
+      toast.success("Account deleted");
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to delete account");
+      toast.error(
+        error.response?.data?.message ||
+          "Couldn't delete account. Please try again.",
+      );
       setIsDeleting(false);
     }
   };
@@ -56,7 +59,7 @@ const Settings = () => {
       }
 
       await updateProfile(updateData);
-      toast.success("Profile updated successfully");
+      toast.success("Changes saved");
       setIsEditMode(false);
       setFormData({
         ...formData,
@@ -64,127 +67,128 @@ const Settings = () => {
         newPassword: "",
       });
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to update profile");
+      toast.error(
+        error.response?.data?.message ||
+          "Couldn't save changes. Please try again.",
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="w-full">
-      <header className="mb-8 border-b border-outline-variant/20 pb-6">
-        <p className="font-label text-primary uppercase tracking-[0.3em] text-[10px]">
-          System Configuration
-        </p>
-        <h1 className="text-4xl font-headline font-bold tracking-tight text-on-surface uppercase mt-2">
+    <div className="w-full space-y-6">
+      <header>
+        <h1 className="text-3xl md:text-4xl font-semibold text-on-surface">
           Settings
         </h1>
-        <p className="text-on-surface-variant font-label tracking-widest uppercase text-xs mt-2">
-          Manage your profile, security, and account preferences.
+        <p className="text-sm text-on-surface-variant mt-1">
+          Manage your profile, password, and account preferences.
         </p>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
-        {/* Profile Overview Card */}
-        <div className="col-span-1 md:col-span-4 space-y-6">
-          <div className="bg-surface-container border border-outline-variant/20 p-6 chamfer-tr">
-            <div className="flex flex-col items-center justify-center space-y-4">
-              <div className="w-24 h-24 bg-surface-container-highest border-2 border-primary/20 rounded-full flex items-center justify-center overflow-hidden">
-                <span className="material-symbols-outlined text-6xl text-primary/40">
-                  person
-                </span>
-              </div>
-              <div className="text-center">
-                <h2 className="text-xl font-headline font-bold text-on-surface uppercase tracking-wider">
-                  {user?.name}
-                </h2>
-                <p className="text-primary font-label text-[10px] uppercase tracking-[0.2em] mt-1">
-                  {user?.role?.replace("_ROLE", "") || "USER"}
-                </p>
-              </div>
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+        <div className="md:col-span-4 space-y-6">
+          <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-6 flex flex-col items-center text-center space-y-3">
+            <Avatar
+              name={user?.name}
+              seed={user?._id}
+              src={user?.avatarUrl}
+              role={user?.role}
+              size="xl"
+            />
+            <div>
+              <h2 className="text-xl font-semibold text-on-surface">
+                {user?.name}
+              </h2>
+              <span className="inline-block mt-1 text-xs font-medium rounded-full px-2.5 py-1 bg-secondary-container text-on-secondary-container">
+                {roleLabel(user?.role || "")}
+              </span>
             </div>
           </div>
 
-          <div className="bg-surface-container border border-error/20 p-6 chamfer-br">
-            <h3 className="font-headline text-error uppercase text-sm font-bold tracking-widest mb-4">
-              Danger Zone
-            </h3>
-            <p className="font-label text-xs text-on-surface-variant uppercase mb-6">
-              Manage critical account actions. These actions are permanent and
-              cannot be undone.
+          <div className="bg-surface-container-low border border-error/40 rounded-lg shadow-card p-6 space-y-4">
+            <h3 className="text-base font-semibold text-error">Danger zone</h3>
+            <p className="text-sm text-on-surface-variant">
+              Permanently remove your account and all associated appointments
+              and slots. This cannot be undone.
             </p>
-
-            <div className="space-y-4">
-              <button
-                onClick={() => setIsModalOpen(true)}
-                disabled={isDeleting}
-                className="w-full py-4 px-6 bg-error/10 hover:bg-error/20 text-error border border-error/50 font-headline font-bold uppercase tracking-widest transition-all chamfer-btn disabled:opacity-50"
-              >
-                <span className="flex items-center justify-center gap-2">
-                  <span className="material-symbols-outlined text-sm">
-                    delete_forever
-                  </span>
-                  {isDeleting ? "Deleting..." : "Delete Account"}
-                </span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(true)}
+              disabled={isDeleting}
+              className="w-full border border-error text-error hover:bg-error-container/50 rounded-md px-4 h-11 text-sm font-medium transition-colors disabled:opacity-50"
+            >
+              {isDeleting ? "Deleting…" : "Delete account"}
+            </button>
           </div>
         </div>
 
-        {/* Profile Editor Configuration */}
-        <div className="col-span-1 md:col-span-8 bg-surface-container p-8 border border-outline-variant/20 chamfer-both">
-          <div className="flex justify-between items-center mb-8 border-b border-outline-variant/10 pb-4">
-            <h3 className="font-headline text-primary uppercase text-lg tracking-widest">
-              Account Details
-            </h3>
+        <div className="md:col-span-8 bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-6">
+          <div className="flex justify-between items-center mb-6 pb-4 border-b border-outline-variant">
+            <h2 className="text-xl font-semibold text-on-surface">
+              Account details
+            </h2>
             <button
               type="button"
               onClick={() => setIsEditMode(!isEditMode)}
-              className="text-[10px] px-4 py-2 border border-primary/40 text-primary hover:bg-primary/10 transition-colors font-headline tracking-widest uppercase"
+              className="border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-4 h-10 text-sm font-medium transition-colors"
             >
-              {isEditMode ? "Cancel Edit" : "Edit Profile"}
+              {isEditMode ? "Cancel" : "Edit profile"}
             </button>
           </div>
 
-          <form onSubmit={handleSave} className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-2">
-                <label className="text-[10px] font-label text-on-surface-variant uppercase tracking-[0.2em]">
-                  Full Name
+          <form onSubmit={handleSave} className="space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="settings-name"
+                  className="block text-sm font-medium text-on-surface mb-1.5"
+                >
+                  Full name
                 </label>
                 <input
+                  id="settings-name"
                   type="text"
                   disabled={!isEditMode}
                   value={formData.name}
                   onChange={(e) =>
                     setFormData({ ...formData, name: e.target.value })
                   }
-                  className="w-full bg-surface-container-highest border border-outline-variant/20 p-3 text-sm font-body text-on-surface disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-primary transition-colors"
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface disabled:opacity-60 disabled:cursor-not-allowed focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
                 />
               </div>
-              <div className="space-y-2">
-                <label className="text-[10px] font-label text-on-surface-variant uppercase tracking-[0.2em]">
-                  Contact Email
+
+              <div>
+                <label
+                  htmlFor="settings-email"
+                  className="block text-sm font-medium text-on-surface mb-1.5"
+                >
+                  Email
                 </label>
                 <input
+                  id="settings-email"
                   type="email"
                   disabled={!isEditMode}
                   value={formData.email}
                   onChange={(e) =>
                     setFormData({ ...formData, email: e.target.value })
                   }
-                  className="w-full bg-surface-container-highest border border-outline-variant/20 p-3 text-sm font-body text-on-surface disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-primary transition-colors"
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface disabled:opacity-60 disabled:cursor-not-allowed focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
                 />
               </div>
 
-              {/* Password changes are usually only accessible in edit mode */}
               {isEditMode && (
                 <>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-label text-on-surface-variant uppercase tracking-[0.2em]">
-                      Current Password
+                  <div>
+                    <label
+                      htmlFor="settings-current-password"
+                      className="block text-sm font-medium text-on-surface mb-1.5"
+                    >
+                      Current password
                     </label>
                     <input
+                      id="settings-current-password"
                       type="password"
                       placeholder="Leave blank to keep current"
                       value={formData.currentPassword}
@@ -194,15 +198,20 @@ const Settings = () => {
                           currentPassword: e.target.value,
                         })
                       }
-                      className="w-full bg-surface-container-highest border border-outline-variant/20 p-3 text-sm font-body text-on-surface focus:outline-none focus:border-secondary transition-colors"
+                      className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
                     />
                   </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-label text-on-surface-variant uppercase tracking-[0.2em]">
-                      New Password
+                  <div>
+                    <label
+                      htmlFor="settings-new-password"
+                      className="block text-sm font-medium text-on-surface mb-1.5"
+                    >
+                      New password
                     </label>
                     <input
+                      id="settings-new-password"
                       type="password"
+                      placeholder="Enter new password"
                       value={formData.newPassword}
                       onChange={(e) =>
                         setFormData({
@@ -210,7 +219,7 @@ const Settings = () => {
                           newPassword: e.target.value,
                         })
                       }
-                      className="w-full bg-surface-container-highest border border-outline-variant/20 p-3 text-sm font-body text-on-surface focus:outline-none focus:border-secondary transition-colors"
+                      className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
                     />
                   </div>
                 </>
@@ -218,28 +227,28 @@ const Settings = () => {
             </div>
 
             {isEditMode && (
-              <div className="pt-6 mt-6 border-t border-outline-variant/10 flex justify-end">
+              <div className="pt-4 border-t border-outline-variant flex justify-end">
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-8 py-3 bg-gradient-to-r from-primary to-primary-container text-on-primary font-headline font-bold uppercase tracking-widest hover:shadow-[0_0_15px_rgba(0,240,240,0.3)] transition-all chamfer-btn disabled:opacity-50 disabled:cursor-wait"
+                  className="bg-primary text-on-primary rounded-md px-5 h-11 font-medium hover:opacity-90 active:opacity-80 disabled:opacity-50 transition-opacity"
                 >
-                  {isSubmitting ? "Saving..." : "Save Changes"}
+                  {isSubmitting ? "Saving…" : "Save changes"}
                 </button>
               </div>
             )}
           </form>
         </div>
       </div>
-      {/* Action Modals */}
-      <NexusModal
+
+      <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onConfirm={handleAccountDelete}
-        title="Delete Account"
-        message="Are you sure you want to permanently delete your account? All your appointments, slots, and profile data will be removed forever."
-        confirmText="DELETE ACCOUNT"
-        cancelText="CANCEL"
+        title="Delete account"
+        message="Are you sure you want to permanently delete your account? All your appointments, slots, and profile data will be removed."
+        confirmText="Delete account"
+        cancelText="Cancel"
         type="danger"
       />
     </div>

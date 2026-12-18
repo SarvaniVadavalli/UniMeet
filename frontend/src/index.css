@@ -1,81 +1,194 @@
 @import "tailwindcss";
-@config "../tailwind.config.js";
+@custom-variant dark (&:where(.dark, .dark *));
 
-@layer utilities {
-  .clip-path-slant {
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 85%);
-  }
-  .chamfer-card {
-    clip-path: polygon(0 0, 95% 0, 100% 10%, 100% 100%, 5% 100%, 0 90%);
-  }
-  .chamfer-btn {
-    clip-path: polygon(5% 0, 100% 0, 100% 70%, 95% 100%, 0 100%, 0 30%);
-  }
-  .chamfer-btn-dash {
-    clip-path: polygon(
-      0 0,
-      calc(100% - 12px) 0,
-      100% 12px,
-      100% 100%,
-      12px 100%,
-      0 calc(100% - 12px)
-    );
-  }
-  .chamfer-tr-bl {
-    clip-path: polygon(
-      0 0,
-      calc(100% - 20px) 0,
-      100% 20px,
-      100% 100%,
-      20px 100%,
-      0 calc(100% - 20px)
-    );
-  }
+:root {
+  color-scheme: light;
+  --background: #f5f6f8;
+  --surface: #f5f6f8;
+  --surface-dim: #eceff3;
+  --surface-bright: #ffffff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #ffffff;
+  --surface-container: #f0f2f5;
+  --surface-container-high: #e8ebf0;
+  --surface-container-highest: #e1e5eb;
+  --surface-variant: #e1e5eb;
+
+  --on-background: #151a26;
+  --on-surface: #151a26;
+  --on-surface-variant: #4b5565;
+  --outline: #6b7587;
+  --outline-variant: #d3d9e3;
+  --inverse-surface: #151a26;
+  --inverse-on-surface: #f5f6f8;
+
+  --primary: #3342b8;
+  --on-primary: #ffffff;
+  --primary-container: #e1e5ff;
+  --on-primary-container: #141e73;
+  --primary-fixed: #e1e5ff;
+  --primary-fixed-dim: #c3caff;
+  --surface-tint: #3342b8;
+  --inverse-primary: #aab6ff;
+
+  --secondary: #475569;
+  --on-secondary: #ffffff;
+  --secondary-container: #e3e8f0;
+  --on-secondary-container: #334155;
+
+  --tertiary: #7a4b00;
+  --on-tertiary: #ffffff;
+  --tertiary-container: #ffefc7;
+  --on-tertiary-container: #7a4b00;
+
+  --success: #17663d;
+  --success-container: #ddf3e6;
+
+  --error: #9e2018;
+  --on-error: #ffffff;
+  --error-container: #fbe3e0;
+  --on-error-container: #9e2018;
+
+  --shadow-card: 0 1px 2px rgb(21 26 38 / 0.06), 0 1px 3px rgb(21 26 38 / 0.04);
+  --shadow-pop: 0 8px 24px rgb(21 26 38 / 0.12);
 }
 
-.scanline {
-  background: linear-gradient(
-    to bottom,
-    rgba(199, 255, 254, 0.03) 50%,
-    transparent 50%
-  );
-  background-size: 100% 4px;
+.dark {
+  color-scheme: dark;
+  --background: #0e1220;
+  --surface: #0e1220;
+  --surface-dim: #0b0e1a;
+  --surface-bright: #2c3450;
+  --surface-container-lowest: #0a0d18;
+  --surface-container-low: #151a2b;
+  --surface-container: #1b2135;
+  --surface-container-high: #232a41;
+  --surface-container-highest: #2c3450;
+  --surface-variant: #2c3450;
+
+  --on-background: #e6e9f2;
+  --on-surface: #e6e9f2;
+  --on-surface-variant: #a9b1c6;
+  --outline: #8089a4;
+  --outline-variant: #2e3650;
+  --inverse-surface: #e6e9f2;
+  --inverse-on-surface: #151a26;
+
+  --primary: #aab6ff;
+  --on-primary: #0f1a66;
+  --primary-container: #2a3796;
+  --on-primary-container: #dde1ff;
+  --primary-fixed: #2a3796;
+  --primary-fixed-dim: #aab6ff;
+  --surface-tint: #aab6ff;
+  --inverse-primary: #3342b8;
+
+  --secondary: #c3cbdd;
+  --on-secondary: #1e293b;
+  --secondary-container: #2c3450;
+  --on-secondary-container: #c3cbdd;
+
+  --tertiary: #f2c25b;
+  --on-tertiary: #3a2c0a;
+  --tertiary-container: #3a2c0a;
+  --on-tertiary-container: #f2c25b;
+
+  --success: #7fd6a0;
+  --success-container: #0f3322;
+
+  --error: #ffb4ab;
+  --on-error: #4a1511;
+  --error-container: #4a1511;
+  --on-error-container: #ffb4ab;
+
+  --shadow-card: none;
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.5);
 }
-.scanline-overlay {
-  background: linear-gradient(
-    to bottom,
-    transparent 50%,
-    rgba(199, 255, 254, 0.03) 50%
-  );
-  background-size: 100% 4px;
-}
-.grid-pattern {
-  background-image:
-    linear-gradient(to right, rgba(199, 255, 254, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(199, 255, 254, 0.05) 1px, transparent 1px);
-  background-size: 40px 40px;
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-dim: var(--surface-dim);
+  --color-surface-bright: var(--surface-bright);
+  --color-surface-container-lowest: var(--surface-container-lowest);
+  --color-surface-container-low: var(--surface-container-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-container-high: var(--surface-container-high);
+  --color-surface-container-highest: var(--surface-container-highest);
+  --color-surface-variant: var(--surface-variant);
+  --color-on-background: var(--on-background);
+  --color-on-surface: var(--on-surface);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-inverse-surface: var(--inverse-surface);
+  --color-inverse-on-surface: var(--inverse-on-surface);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-primary-container: var(--primary-container);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-primary-fixed: var(--primary-fixed);
+  --color-primary-fixed-dim: var(--primary-fixed-dim);
+  --color-surface-tint: var(--surface-tint);
+  --color-inverse-primary: var(--inverse-primary);
+  --color-secondary: var(--secondary);
+  --color-on-secondary: var(--on-secondary);
+  --color-secondary-container: var(--secondary-container);
+  --color-on-secondary-container: var(--on-secondary-container);
+  --color-tertiary: var(--tertiary);
+  --color-on-tertiary: var(--on-tertiary);
+  --color-tertiary-container: var(--tertiary-container);
+  --color-on-tertiary-container: var(--on-tertiary-container);
+  --color-success: var(--success);
+  --color-success-container: var(--success-container);
+  --color-error: var(--error);
+  --color-on-error: var(--on-error);
+  --color-error-container: var(--error-container);
+  --color-on-error-container: var(--on-error-container);
+
+  --font-headline: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-label: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
 }
 
 body {
   margin: 0;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    "Roboto",
-    "Oxygen",
-    "Ubuntu",
-    "Cantarell",
-    "Fira Sans",
-    "Droid Sans",
-    "Helvetica Neue",
-    sans-serif;
+  background: var(--background);
+  color: var(--on-background);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
-code {
-  font-family:
-    source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
+h1, h2, h3 { letter-spacing: -0.02em; line-height: 1.15; }
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.avatar {
+  background: hsl(var(--h) 60% 90%);
+  color: hsl(var(--h) 55% 26%);
+}
+.dark .avatar {
+  background: hsl(var(--h) 35% 26%);
+  color: hsl(var(--h) 85% 88%);
 }

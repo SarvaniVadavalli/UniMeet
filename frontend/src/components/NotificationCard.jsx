@@ -1,49 +1,114 @@
 import React from "react";
 import { formatDistanceToNow } from "date-fns";
 
-const NotificationCard = ({ notification, onRead }) => {
+const getNotificationMeta = (notification) => {
+  const msg = (notification.message || "").toLowerCase();
+  if (msg.includes("cancel")) {
+    return {
+      icon: "event_busy",
+      title: "Appointment cancelled",
+      badgeClass: "bg-surface-container-high text-on-surface-variant",
+    };
+  }
+  if (notification.type === "SUCCESS" || msg.includes("approv")) {
+    return {
+      icon: "check",
+      title: "Appointment approved",
+      badgeClass: "bg-success-container text-success",
+    };
+  }
+  if (notification.type === "ERROR" || msg.includes("reject")) {
+    return {
+      icon: "close",
+      title: "Request rejected",
+      badgeClass: "bg-error-container text-on-error-container",
+    };
+  }
+  if (notification.type === "WARNING" || msg.includes("remind")) {
+    return {
+      icon: "schedule",
+      title: "Reminder",
+      badgeClass: "bg-tertiary-container text-on-tertiary-container",
+    };
+  }
+  return {
+    icon: "schedule",
+    title: "Appointment update",
+    badgeClass: "bg-primary-container text-on-primary-container",
+  };
+};
+
+const NotificationCard = ({ notification, onRead, onOpen }) => {
+  const meta = getNotificationMeta(notification);
+
   return (
     <div
-      className={`p-6 border-l-4 transition-all duration-300 ${
+      onClick={() => onOpen && onOpen(notification)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === " ") && onOpen) {
+          e.preventDefault();
+          onOpen(notification);
+        }
+      }}
+      className={`p-5 rounded-lg border transition-colors duration-150 cursor-pointer hover:bg-surface-container-high/50 ${
         !notification.read
-          ? "bg-surface-container border-primary shadow-[0_0_15px_rgba(0,240,240,0.05)]"
-          : "bg-surface-container-low border-transparent opacity-70"
+          ? "bg-surface-container-low border-primary/40 shadow-card"
+          : "bg-surface-container-low border-outline-variant opacity-80"
       }`}
     >
-      <div className="flex justify-between items-start mb-2">
-        <div className="flex items-center gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3.5 min-w-0">
           <span
-            className={`text-[10px] font-bold uppercase tracking-[0.2em] px-2 py-0.5 ${
-              notification.type === "SUCCESS"
-                ? "bg-primary/20 text-primary"
-                : notification.type === "ERROR" ||
-                    notification.type === "WARNING"
-                  ? "bg-error/20 text-error"
-                  : "bg-secondary/20 text-secondary"
-            }`}
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${meta.badgeClass}`}
           >
-            {notification.type}
+            <span className="material-symbols-outlined text-lg" aria-hidden="true">
+              {meta.icon}
+            </span>
           </span>
-          <span className="text-[10px] font-label text-outline uppercase">
-            {formatDistanceToNow(new Date(notification.createdAt), {
-              addSuffix: true,
-            })}
-          </span>
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <p
+                className={`text-sm ${
+                  !notification.read
+                    ? "font-semibold text-on-surface"
+                    : "font-medium text-on-surface-variant"
+                }`}
+              >
+                {meta.title}
+              </p>
+              <span className="text-xs text-outline">
+                {formatDistanceToNow(new Date(notification.createdAt), {
+                  addSuffix: true,
+                })}
+              </span>
+            </div>
+            <p
+              className={`text-sm ${
+                !notification.read
+                  ? "text-on-surface"
+                  : "text-on-surface-variant"
+              }`}
+            >
+              {notification.message}
+            </p>
+          </div>
         </div>
+
         {!notification.read && (
           <button
-            onClick={() => onRead(notification._id)}
-            className="text-[10px] font-label text-primary hover:underline uppercase"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRead(notification._id);
+            }}
+            className="inline-flex items-center h-10 px-3 rounded-md text-xs font-medium text-primary hover:bg-surface-container-high shrink-0"
           >
-            Mark as seen
+            Mark as read
           </button>
         )}
       </div>
-      <p
-        className={`text-sm font-body ${!notification.read ? "text-on-surface" : "text-on-surface-variant"}`}
-      >
-        {notification.message}
-      </p>
     </div>
   );
 };

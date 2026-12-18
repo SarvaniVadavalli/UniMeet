@@ -12,95 +12,90 @@ const ResetPassword = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (password !== confirmPassword)
-      return toast.error("Passwords do not match");
-    if (password.length < 6)
-      return toast.error("Password must be at least 6 characters");
+    if (password !== confirmPassword) {
+      return toast.error("Passwords do not match.");
+    }
+    if (password.length < 6) {
+      return toast.error("Password must be at least 6 characters.");
+    }
 
     setLoading(true);
     try {
       await authService.resetPassword(token, password);
-      toast.success("Password updated successfully!");
+      toast.success("Password updated");
       navigate("/login");
     } catch (err) {
-      toast.error(err.response?.data?.message || "Reset failed");
+      toast.error(
+        err.response?.data?.message ||
+          "Couldn't reset password. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-background relative pt-28">
-      <div className="fixed inset-0 scanline z-0 pointer-events-none"></div>
-
-      <main className="relative z-10 w-full max-w-lg">
-        <div className="bg-surface-container-low/80 backdrop-blur-2xl p-10 border border-outline-variant/20 shadow-2xl relative">
-          <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-primary"></div>
-          <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-primary"></div>
-
-          <header className="mb-10 text-center">
-            <h1 className="text-3xl font-headline font-bold tracking-tighter text-primary uppercase mb-2">
-              RESET PASSWORD
+    <div className="min-h-screen flex items-center justify-center px-4 pt-24 pb-12 bg-background">
+      <main className="w-full max-w-[420px]">
+        <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-6 sm:p-8">
+          <header className="mb-6">
+            <h1 className="text-2xl font-semibold text-on-surface">
+              Set a new password
             </h1>
-            <p className="text-[10px] font-label text-outline uppercase tracking-widest">
-              Update your security credentials
+            <p className="text-sm text-on-surface-variant mt-1">
+              Choose a password with at least 6 characters.
             </p>
           </header>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="relative group">
-              <label className="block text-[10px] font-label font-bold text-outline uppercase tracking-[0.15em] mb-2 px-1">
-                New Password
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label
+                htmlFor="reset-password"
+                className="block text-sm font-medium text-on-surface mb-1.5"
+              >
+                New password
               </label>
-              <div className="flex items-center bg-surface-container-highest/50 border-l-2 border-transparent group-focus-within:border-primary transition-all duration-300">
-                <span className="material-symbols-outlined px-4 text-outline group-focus-within:text-primary">
-                  lock_reset
-                </span>
-                <input
-                  className="w-full bg-transparent border-none text-on-surface font-body py-4 focus:ring-0 outline-none"
-                  type="password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
+              <input
+                id="reset-password"
+                className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
+                type="password"
+                placeholder="Enter new password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
             </div>
 
-            <div className="relative group">
-              <label className="block text-[10px] font-label font-bold text-outline uppercase tracking-[0.15em] mb-2 px-1">
-                Confirm Password
+            <div>
+              <label
+                htmlFor="reset-confirm"
+                className="block text-sm font-medium text-on-surface mb-1.5"
+              >
+                Confirm password
               </label>
-              <div className="flex items-center bg-surface-container-highest/50 border-l-2 border-transparent group-focus-within:border-primary transition-all duration-300">
-                <span className="material-symbols-outlined px-4 text-outline group-focus-within:text-primary">
-                  verified
-                </span>
-                <input
-                  className="w-full bg-transparent border-none text-on-surface font-body py-4 focus:ring-0 outline-none"
-                  type="password"
-                  placeholder="••••••••"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                />
-              </div>
+              <input
+                id="reset-confirm"
+                className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
+                type="password"
+                placeholder="Re-enter new password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full chamfer-btn bg-primary text-on-primary py-5 font-headline font-bold uppercase tracking-[0.2em] shadow-lg hover:shadow-primary/20 transition-all disabled:opacity-50"
+              className="w-full bg-primary text-on-primary rounded-md px-5 h-11 font-medium hover:opacity-90 active:opacity-80 disabled:opacity-50 transition-opacity"
             >
-              {loading ? "RESETTING..." : "UPDATE PASSWORD"}
+              {loading ? "Resetting…" : "Update password"}
             </button>
           </form>
 
-          <div className="mt-8 text-center">
-            <Link
-              to="/login"
-              className="text-[10px] font-label text-outline hover:text-primary uppercase tracking-widest transition-colors"
-            >
-              Return to Login
+          <p className="mt-6 text-sm text-center">
+            <Link to="/login" className="text-primary font-medium hover:underline">
+              Back to sign in
             </Link>
-          </div>
+          </p>
         </div>
       </main>
     </div>

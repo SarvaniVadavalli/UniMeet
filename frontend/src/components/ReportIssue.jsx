@@ -16,27 +16,46 @@ const ReportIssue = ({ onClose }) => {
     setIsSubmitting(true);
     try {
       await reportIssue(formData);
-      toast.success("Issue reported successfully. Admin will review it.");
+      toast.success("Problem reported. An admin will review it.");
+      setFormData({
+        subject: "",
+        description: "",
+        category: "OTHER",
+        priority: "MEDIUM",
+      });
       if (onClose) onClose();
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to submit report");
+      toast.error(
+        error.response?.data?.message ||
+          "Couldn't submit your report. Please try again.",
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="bg-surface-container-high p-8 border border-outline-variant/30 chamfer-tr-bl relative">
-      <h2 className="text-2xl font-headline font-bold text-primary uppercase mb-6 tracking-widest">
-        Report System Issue
-      </h2>
+    <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-6 md:p-8">
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold text-on-surface">
+          Report a problem
+        </h1>
+        <p className="text-sm text-on-surface-variant mt-1">
+          Let the admin team know if something isn't working or if you need help
+          with an appointment.
+        </p>
+      </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-5">
         <div>
-          <label className="block text-[10px] font-label text-primary uppercase tracking-[0.2em] mb-2">
-            Subject / Headline
+          <label
+            htmlFor="issue-subject"
+            className="block text-sm font-medium text-on-surface mb-1.5"
+          >
+            Subject
           </label>
           <input
+            id="issue-subject"
             type="text"
             required
             placeholder="Brief summary of the problem"
@@ -44,69 +63,81 @@ const ReportIssue = ({ onClose }) => {
             onChange={(e) =>
               setFormData({ ...formData, subject: e.target.value })
             }
-            className="w-full bg-surface-container p-4 text-sm font-body text-on-surface border border-transparent focus:border-primary outline-none transition-all"
+            className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[10px] font-label text-primary uppercase tracking-[0.2em] mb-2">
+            <label
+              htmlFor="issue-category"
+              className="block text-sm font-medium text-on-surface mb-1.5"
+            >
               Category
             </label>
             <select
+              id="issue-category"
               value={formData.category}
               onChange={(e) =>
                 setFormData({ ...formData, category: e.target.value })
               }
-              className="w-full bg-surface-container p-4 text-sm font-body text-on-surface border border-transparent focus:border-primary outline-none transition-all uppercase appearance-none cursor-pointer"
+              className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none cursor-pointer"
             >
-              <option value="TECHNICAL">Technical Bug</option>
-              <option value="APPOINTMENT">Booking Issue</option>
-              <option value="BEHAVIORAL">User Conduct</option>
+              <option value="TECHNICAL">Technical bug</option>
+              <option value="APPOINTMENT">Appointment issue</option>
+              <option value="BEHAVIORAL">Conduct</option>
               <option value="OTHER">Other</option>
             </select>
           </div>
           <div>
-            <label className="block text-[10px] font-label text-primary uppercase tracking-[0.2em] mb-2">
-              Urgency Level
+            <label
+              htmlFor="issue-priority"
+              className="block text-sm font-medium text-on-surface mb-1.5"
+            >
+              Urgency
             </label>
             <select
+              id="issue-priority"
               value={formData.priority}
               onChange={(e) =>
                 setFormData({ ...formData, priority: e.target.value })
               }
-              className="w-full bg-surface-container p-4 text-sm font-body text-on-surface border border-transparent focus:border-primary outline-none transition-all uppercase appearance-none cursor-pointer"
+              className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none cursor-pointer"
             >
               <option value="LOW">Low</option>
               <option value="MEDIUM">Medium</option>
               <option value="HIGH">High</option>
-              <option value="CRITICAL">Critical</option>
+              <option value="CRITICAL">Urgent</option>
             </select>
           </div>
         </div>
 
         <div>
-          <label className="block text-[10px] font-label text-primary uppercase tracking-[0.2em] mb-2">
-            Detailed Description
+          <label
+            htmlFor="issue-description"
+            className="block text-sm font-medium text-on-surface mb-1.5"
+          >
+            Details
           </label>
           <textarea
+            id="issue-description"
             required
             rows="4"
-            placeholder="Provide as much detail as possible..."
+            placeholder="Describe what happened and what you were trying to do…"
             value={formData.description}
             onChange={(e) =>
               setFormData({ ...formData, description: e.target.value })
             }
-            className="w-full bg-surface-container p-4 text-sm font-body text-on-surface border border-transparent focus:border-primary outline-none transition-all resize-none"
-          ></textarea>
+            className="w-full bg-surface-container-lowest border border-outline-variant rounded-md p-3 text-base text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none resize-y"
+          />
         </div>
 
-        <div className="flex gap-4 pt-4">
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-4 border border-outline-variant/30 text-outline-variant font-headline font-bold uppercase tracking-widest hover:bg-surface-container-highest transition-all"
+              className="border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-5 h-11 font-medium transition-colors"
             >
               Cancel
             </button>
@@ -114,9 +145,9 @@ const ReportIssue = ({ onClose }) => {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex-1 py-4 bg-gradient-to-r from-primary to-primary-container text-on-primary font-headline font-bold uppercase tracking-widest hover:shadow-[0_0_20px_rgba(0,240,240,0.3)] transition-all disabled:opacity-50"
+            className="bg-primary text-on-primary rounded-md px-5 h-11 font-medium hover:opacity-90 active:opacity-80 disabled:opacity-50 transition-opacity"
           >
-            {isSubmitting ? "Submitting..." : "Submit Report"}
+            {isSubmitting ? "Sending…" : "Submit report"}
           </button>
         </div>
       </form>

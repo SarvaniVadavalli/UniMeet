@@ -1,5 +1,8 @@
 import React from "react";
-import { format } from "date-fns";
+import Avatar from "./Avatar";
+import StatusChip from "./StatusChip";
+import AppointmentStepper from "./AppointmentStepper";
+import { formatFriendlyDate, formatRelativeFuture } from "../utils/dates";
 
 const AppointmentCard = ({
   appointment,
@@ -10,103 +13,113 @@ const AppointmentCard = ({
 }) => {
   const isPending = appointment.status === "PENDING";
   const isApproved = appointment.status === "APPROVED";
+  const relative = appointment.slotId?.startTime
+    ? formatRelativeFuture(appointment.slotId.startTime)
+    : "";
 
   return (
-    <div className="bg-surface-container-low border border-outline-variant/10 p-4 hover:bg-on-surface/[0.02] transition-colors group">
-      <div className="flex justify-between items-start mb-4">
-        <div className="flex flex-col">
-          <span className="text-sm font-bold text-on-surface uppercase">
-            {appointment.studentId?.name || "Unknown Entity"}
-          </span>
-          <span className="text-[10px] text-outline-variant font-mono tracking-tight">
-            {appointment.studentId?.email}
-          </span>
+    <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5 flex flex-col justify-between gap-4">
+      <div className="space-y-3">
+        <div className="flex justify-between items-start gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Avatar
+              name={appointment.studentId?.name || "Student"}
+              seed={appointment.studentId?._id}
+              src={appointment.studentId?.avatarUrl}
+              role="STUDENT_ROLE"
+              size="md"
+            />
+            <div className="min-w-0">
+              <h3 className="text-base font-semibold text-on-surface truncate">
+                {appointment.studentId?.name || "Student"}
+              </h3>
+              {appointment.studentId?.email && (
+                <p className="text-xs text-on-surface-variant truncate">
+                  {appointment.studentId.email}
+                </p>
+              )}
+            </div>
+          </div>
+          <StatusChip status={appointment.status} />
         </div>
-        <span
-          className={`text-[9px] font-label uppercase px-2 py-0.5 border ${
-            appointment.status === "APPROVED"
-              ? "border-primary/20 text-primary bg-primary/5"
-              : appointment.status === "COMPLETED"
-                ? "border-outline/20 text-outline-variant bg-surface-container-highest"
-                : appointment.status === "PENDING"
-                  ? "border-secondary/20 text-secondary bg-secondary/5"
-                  : "border-error/20 text-error bg-error/5"
-          }`}
-        >
-          {appointment.status}
-        </span>
-      </div>
 
-      <div className="space-y-2 mb-4">
-        <p className="text-sm text-on-surface-variant font-body">
-          {appointment.agenda || "N/A"}
+        <p className="text-sm text-on-surface-variant">
+          {appointment.agenda || "No agenda provided"}
         </p>
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-xs text-outline">
+
+        <div className="flex items-center gap-2 text-sm text-on-surface">
+          <span
+            className="material-symbols-outlined text-base text-outline"
+            aria-hidden="true"
+          >
             calendar_today
           </span>
-          <span className="text-xs text-on-surface font-body">
+          <span>
             {appointment.slotId
-              ? format(
-                  new Date(appointment.slotId.startTime),
-                  "MMM dd, yyyy @ HH:mm",
-                )
-              : "N/A"}
+              ? formatFriendlyDate(appointment.slotId.startTime)
+              : "Date not available"}
           </span>
+          {relative && (
+            <span className="text-xs text-on-surface-variant">
+              ({relative})
+            </span>
+          )}
         </div>
+
+        <AppointmentStepper status={appointment.status} />
       </div>
 
       {showActions && (
-        <div className="pt-4 border-t border-outline-variant/5">
+        <div className="pt-4 border-t border-outline-variant">
           {isPending ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               <input
                 type="text"
-                placeholder="Add instruction/note..."
+                placeholder="Add a note for the student (optional)"
                 value={responseNote || ""}
                 onChange={(e) => onNoteChange(appointment._id, e.target.value)}
-                className="w-full bg-surface-container-high p-2 text-xs text-on-surface border border-outline-variant/20 outline-none focus:border-primary transition-colors"
+                className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
               />
-              <div className="flex gap-2 justify-end">
+              <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={() => onUpdateStatus(appointment._id, "APPROVED")}
-                  className="flex-1 py-2 bg-primary/20 text-primary text-[10px] font-bold uppercase hover:bg-primary hover:text-on-primary transition-all border border-primary/20"
+                  className="flex-1 bg-primary text-on-primary rounded-md px-4 h-11 text-sm font-medium hover:opacity-90 active:opacity-80 transition-opacity"
                 >
                   Approve
                 </button>
                 <button
+                  type="button"
                   onClick={() => onUpdateStatus(appointment._id, "REJECTED")}
-                  className="flex-1 py-2 bg-error/20 text-error text-[10px] font-bold uppercase hover:bg-error hover:text-on-error transition-all border border-error/20"
+                  className="flex-1 border border-outline-variant text-error hover:bg-error-container/50 rounded-md px-4 h-11 text-sm font-medium transition-colors"
                 >
                   Reject
                 </button>
               </div>
             </div>
           ) : isApproved ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               <input
                 type="text"
-                placeholder="Closing note..."
+                placeholder="Add a closing note (optional)"
                 value={responseNote || ""}
                 onChange={(e) => onNoteChange(appointment._id, e.target.value)}
-                className="w-full bg-surface-container-high p-2 text-xs text-on-surface border border-outline-variant/20 outline-none focus:border-primary transition-colors"
+                className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
               />
               <button
+                type="button"
                 onClick={() => onUpdateStatus(appointment._id, "COMPLETED")}
-                className="w-full py-2 border border-outline-variant/30 text-outline-variant text-[10px] font-bold uppercase hover:bg-surface-container-highest transition-all"
+                className="w-full border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-4 h-11 text-sm font-medium transition-colors"
               >
-                Complete Session
+                Mark completed
               </button>
             </div>
           ) : (
-            <div className="flex flex-col items-end">
-              <span className="text-[9px] text-outline font-label uppercase italic">
-                History Logged
-              </span>
-              {appointment.responseNote && (
-                <span className="text-[8px] text-outline-variant mt-1 italic">
-                  Note: {appointment.responseNote}
-                </span>
+            <div className="text-sm text-on-surface-variant">
+              {appointment.responseNote ? (
+                <p>Note: {appointment.responseNote}</p>
+              ) : (
+                <p className="text-xs text-outline">No response note</p>
               )}
             </div>
           )}

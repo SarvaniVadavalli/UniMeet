@@ -24,6 +24,7 @@ import Protocols from "./pages/Protocols";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import { AuthProvider } from "./context/AuthContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import ReportIssue from "./components/ReportIssue";
 
@@ -43,28 +44,39 @@ const PublicLayout = () => (
 
 function App() {
   return (
-    <AuthProvider>
-      <Router>
-        <div className="bg-background text-on-background font-body min-h-screen">
-          <Toaster
-            position="bottom-right"
-            toastOptions={{
-              className: "font-label text-sm uppercase tracking-widest",
-              style: {
-                background: "#121212",
-                color: "#e2e2e2",
-                border: "1px solid rgba(0, 240, 240, 0.2)",
-                borderRadius: "0px",
-              },
-              success: {
-                iconTheme: { primary: "#00f0f0", secondary: "#121212" },
-              },
-              error: {
-                iconTheme: { primary: "#ff3366", secondary: "#121212" },
-                style: { borderColor: "rgba(255, 51, 102, 0.2)" },
-              },
-            }}
-          />
+    <ThemeProvider>
+      <AuthProvider>
+        <Router>
+          <div className="bg-background text-on-background font-body min-h-screen">
+            <Toaster
+              position="bottom-right"
+              toastOptions={{
+                ariaProps: {
+                  role: "status",
+                  "aria-live": "polite",
+                },
+                style: {
+                  background: "var(--surface-container-low)",
+                  color: "var(--on-surface)",
+                  border: "1px solid var(--outline-variant)",
+                  borderRadius: "10px",
+                  boxShadow: "var(--shadow-pop)",
+                  fontSize: "14px",
+                },
+                success: {
+                  iconTheme: {
+                    primary: "var(--success)",
+                    secondary: "var(--surface-container-low)",
+                  },
+                },
+                error: {
+                  iconTheme: {
+                    primary: "var(--error)",
+                    secondary: "var(--surface-container-low)",
+                  },
+                },
+              }}
+            />
           <Routes>
             {/* Public Routes wrapped with existing NavBar and Footer */}
             <Route element={<PublicLayout />}>
@@ -198,9 +210,10 @@ function App() {
               }
             />
           </Routes>
-        </div>
-      </Router>
-    </AuthProvider>
+          </div>
+        </Router>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 

@@ -1,359 +1,423 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { format } from "date-fns";
 import { AuthContext } from "../context/AuthContext";
 import {
   getMyAppointments,
   updateAppointmentAgenda,
+  cancelAppointment,
 } from "../services/appointmentService";
+import { formatFriendlyDate, formatRelativeFuture } from "../utils/dates";
+import { downloadAppointmentIcs } from "../utils/ics";
+import Avatar from "../components/Avatar";
+import Modal from "../components/Modal";
+import StatusChip from "../components/StatusChip";
+import AppointmentStepper from "../components/AppointmentStepper";
+import { CardSkeleton } from "../components/Skeleton";
+import ErrorState from "../components/ErrorState";
 import toast from "react-hot-toast";
+
+const FILTER_TABS = [
+  { key: "ALL", label: "All" },
+  { key: "APPROVED", label: "Upcoming" },
+  { key: "PENDING", label: "Pending" },
+  { key: "PAST", label: "Past" },
+];
 
 const StudentDashboard = () => {
   const { user } = useContext(AuthContext);
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [filterTab, setFilterTab] = useState("ALL");
   const [editingId, setEditingId] = useState(null);
   const [newAgenda, setNewAgenda] = useState("");
+  const [cancelTargetId, setCancelTargetId] = useState(null);
   const location = useLocation();
   const isAppointmentsPage = location.pathname === "/appointments";
 
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
+    setLoading(true);
+    setError(false);
     try {
       const data = await getMyAppointments();
       setAppointments(data);
-      setLoading(false);
     } catch (err) {
       console.error(err);
+      setError(true);
+    } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchAppointments();
-  }, []);
+  }, [fetchAppointments]);
 
   const handleEditClick = (app) => {
     setEditingId(app._id);
-    setNewAgenda(app.agenda);
+    setNewAgenda(app.agenda || "");
   };
 
   const handleUpdateAgenda = async (id) => {
     try {
       await updateAppointmentAgenda(id, newAgenda);
-      toast.success("Agenda Updated");
+      toast.success("Agenda updated");
       setEditingId(null);
       fetchAppointments();
-    } catch (error) {
-      toast.error("Failed to update agenda");
+    } catch {
+      toast.error("Couldn't update agenda. Please try again.");
     }
   };
 
-  const activeCount = appointments.filter(
+  const handleConfirmCancel = async () => {
+    if (!cancelTargetId) return;
+    const id = cancelTargetId;
+    setCancelTargetId(null);
+    try {
+      await cancelAppointment(id);
+      toast.success("Appointment cancelled");
+      fetchAppointments();
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Couldn't cancel appointment.",
+      );
+    }
+  };
+
+  const firstName = user?.name ? user.name.split(" ")[0] : "there";
+
+  const upcomingApproved = appointments
+    .filter((a) => a.status === "APPROVED" && a.slotId?.startTime)
+    .sort(
+      (a, b) =>
+        new Date(a.slotId.startTime).getTime() -
+        new Date(b.slotId.startTime).getTime(),
+    );
+
+  const nextAppointment =
+    upcomingApproved.find(
+      (a) => new Date(a.slotId.startTime) >= new Date(),
+    ) || upcomingApproved[0];
+
+  const upcomingCount = appointments.filter(
     (a) => a.status === "APPROVED",
   ).length;
   const pendingCount = appointments.filter(
     (a) => a.status === "PENDING",
   ).length;
   const pastCount = appointments.filter(
-    (a) => a.status === "COMPLETED" || a.status === "REJECTED",
+    (a) =>
+      a.status === "COMPLETED" ||
+      a.status === "REJECTED" ||
+      a.status === "CANCELLED",
   ).length;
 
   const filteredAppointments = appointments.filter((a) => {
     if (filterTab === "ALL") return true;
+    if (filterTab === "PAST") {
+      return (
+        a.status === "COMPLETED" ||
+        a.status === "REJECTED" ||
+        a.status === "CANCELLED"
+      );
+    }
     return a.status === filterTab;
   });
 
+  const tabCount = (key) => {
+    if (key === "ALL") return appointments.length;
+    if (key === "APPROVED") return upcomingCount;
+    if (key === "PENDING") return pendingCount;
+    return pastCount;
+  };
+
   return (
-    <div className="w-full">
-      {/* Header Section */}
-      <header className="flex justify-between items-end mb-8">
-        <div className="space-y-1">
-          <p className="font-label text-primary uppercase tracking-[0.3em] text-[10px]">
-            Unimeet System
-          </p>
-          <h1 className="text-5xl font-headline font-bold tracking-tight text-on-surface">
-            {isAppointmentsPage ? "My Appointments" : "Student Dashboard"}
+    <div className="w-full space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <p className="text-sm text-on-surface-variant">Hi, {firstName}</p>
+          <h1 className="text-3xl md:text-4xl font-semibold text-on-surface mt-0.5">
+            {isAppointmentsPage ? "My appointments" : "Your appointments"}
           </h1>
-          <p className="text-on-surface-variant font-label tracking-widest uppercase">
-            Welcome back, {user?.name}
-          </p>
         </div>
         <Link
           to="/browse-faculty"
-          className="chamfer-btn bg-gradient-to-r from-primary to-primary-container text-on-primary px-8 py-4 font-headline font-bold uppercase tracking-widest flex items-center gap-3 hover:shadow-[0_0_20px_rgba(0,240,240,0.4)] transition-all group"
+          className="inline-flex items-center justify-center gap-2 bg-primary text-on-primary rounded-md px-5 h-11 font-medium hover:opacity-90 active:opacity-80 transition-opacity shrink-0"
         >
-          <span className="material-symbols-outlined transition-transform group-hover:rotate-90">
+          <span className="material-symbols-outlined text-lg" aria-hidden="true">
             add
           </span>
-          Book New Appointment
+          <span>Book appointment</span>
         </Link>
       </header>
 
-      {/* Stats Bento Grid */}
-      {!isAppointmentsPage && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          {/* Stat Card 1 */}
-          <div
-            onClick={() => setFilterTab("APPROVED")}
-            className="surface-container-low bg-surface-container-low/70 backdrop-blur-xl p-8 chamfer-tr-bl border-l border-primary/20 relative group cursor-pointer hover:border-primary transition-all"
-          >
-            <div className="absolute top-0 right-0 w-8 h-8 border-t border-r border-primary/40 group-hover:border-primary transition-colors"></div>
-            <div className="space-y-4">
-              <div className="flex justify-between items-start">
-                <span
-                  className="material-symbols-outlined text-primary text-3xl"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
+      {/* Up next card */}
+      {!isAppointmentsPage && !loading && !error && (
+        <section className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5 md:p-6">
+          <div className="flex items-center justify-between gap-4 mb-3">
+            <h2 className="text-sm font-medium text-on-surface-variant">
+              Up next
+            </h2>
+            {nextAppointment && <StatusChip status={nextAppointment.status} />}
+          </div>
+
+          {nextAppointment ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <Avatar
+                  name={nextAppointment.facultyId?.name || "Faculty"}
+                  seed={nextAppointment.facultyId?._id}
+                  src={nextAppointment.facultyId?.avatarUrl}
+                  role="FACULTY_ROLE"
+                  size="md"
+                />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-lg font-semibold text-on-surface truncate">
+                    {nextAppointment.facultyId?.name || "Faculty"}
+                  </p>
+                  <p className="text-sm text-on-surface-variant truncate">
+                    {nextAppointment.agenda || "No agenda provided"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 text-sm font-medium text-on-surface bg-surface-container px-4 py-2.5 rounded-md border border-outline-variant">
+                  <span
+                    className="material-symbols-outlined text-base text-primary"
+                    aria-hidden="true"
+                  >
+                    event
+                  </span>
+                  <span>
+                    {formatFriendlyDate(nextAppointment.slotId.startTime)}
+                  </span>
+                  {formatRelativeFuture(nextAppointment.slotId.startTime) && (
+                    <span className="text-xs text-on-surface-variant">
+                      ({formatRelativeFuture(nextAppointment.slotId.startTime)})
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => downloadAppointmentIcs(nextAppointment)}
+                  className="inline-flex items-center gap-1.5 border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-3.5 h-10 text-sm font-medium transition-colors"
                 >
-                  event
-                </span>
-                <span className="font-label text-[10px] text-primary/40 uppercase tracking-widest">
-                  Active
-                </span>
-              </div>
-              <div>
-                <p className="text-4xl font-headline font-bold text-on-surface">
-                  {activeCount < 10 ? `0${activeCount}` : activeCount}
-                </p>
-                <p className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
-                  Active Appointments
-                </p>
+                  <span
+                    className="material-symbols-outlined text-base"
+                    aria-hidden="true"
+                  >
+                    calendar_add_on
+                  </span>
+                  <span>Add to calendar</span>
+                </button>
               </div>
             </div>
-          </div>
-
-          {/* Stat Card 2 */}
-          <div
-            onClick={() => setFilterTab("PENDING")}
-            className="surface-container-low bg-surface-container-low/70 backdrop-blur-xl p-8 chamfer-tr-bl border-l border-secondary/20 relative group cursor-pointer hover:border-secondary transition-all"
-          >
-            <div className="absolute top-0 right-0 w-8 h-8 border-t border-r border-secondary/40 group-hover:border-secondary transition-colors"></div>
-            <div className="space-y-4">
-              <div className="flex justify-between items-start">
-                <span className="material-symbols-outlined text-secondary text-3xl">
-                  pending_actions
-                </span>
-                <span className="font-label text-[10px] text-secondary/40 uppercase tracking-widest">
-                  Queued
-                </span>
-              </div>
-              <div>
-                <p className="text-4xl font-headline font-bold text-on-surface">
-                  {pendingCount < 10 ? `0${pendingCount}` : pendingCount}
-                </p>
-                <p className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
-                  Pending Approvals
-                </p>
-              </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <p className="text-base text-on-surface-variant">
+                No upcoming approved appointments yet. Find a faculty member to
+                book your first one.
+              </p>
+              <Link
+                to="/browse-faculty"
+                className="inline-flex items-center justify-center border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-4 h-10 text-sm font-medium transition-colors shrink-0"
+              >
+                Browse faculty
+              </Link>
             </div>
-          </div>
-
-          {/* Stat Card 3 */}
-          <div
-            onClick={() => setFilterTab("COMPLETED")}
-            className="surface-container-low bg-surface-container-low/70 backdrop-blur-xl p-8 chamfer-tr-bl border-l border-primary/20 relative group cursor-pointer hover:border-primary transition-all"
-          >
-            <div className="absolute top-0 right-0 w-8 h-8 border-t border-r border-primary/40 group-hover:border-primary transition-colors"></div>
-            <div className="space-y-4">
-              <div className="flex justify-between items-start">
-                <span className="material-symbols-outlined text-primary text-3xl">
-                  history
-                </span>
-                <span className="font-label text-[10px] text-primary/40 uppercase tracking-widest">
-                  Completed
-                </span>
-              </div>
-              <div>
-                <p className="text-4xl font-headline font-bold text-on-surface">
-                  {pastCount < 10 ? `0${pastCount}` : pastCount}
-                </p>
-                <p className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
-                  Past Appointments
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+          )}
+        </section>
       )}
 
-      {/* Main Interactive Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Upcoming Sync Operations */}
-        <section className="lg:col-span-2 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <h2 className="font-headline text-xl font-bold tracking-widest uppercase">
-                My Appointments
-              </h2>
-              <div className="h-px w-12 bg-gradient-to-r from-outline-variant/30 to-transparent hidden sm:block"></div>
-            </div>
-            <div className="flex bg-surface-container-high border border-outline-variant/10 p-1 flex-wrap gap-1">
-              {["ALL", "PENDING", "APPROVED", "COMPLETED", "REJECTED"].map(
-                (tab) => (
-                  <button
-                    key={tab}
-                    onClick={() => setFilterTab(tab)}
-                    className={`px-4 py-1 text-[10px] font-bold tracking-widest uppercase transition-colors ${filterTab === tab ? "bg-primary text-on-primary" : "text-outline hover:text-on-surface"}`}
-                  >
-                    {tab}
-                  </button>
-                ),
-              )}
-            </div>
-          </div>
-          {loading && (
-            <p className="text-outline-variant font-label text-xs uppercase animate-pulse">
-              Loading Appointments...
-            </p>
-          )}
-
-          {!loading && filteredAppointments.length === 0 && (
-            <div className="bg-surface-container-high/20 p-6 border border-outline-variant/10 text-center">
-              <p className="text-outline-variant font-label text-sm uppercase tracking-widest">
-                No Appointments matching filters.
-              </p>
-            </div>
-          )}
-
-          {!loading &&
-            filteredAppointments.map((app) => (
-              <div
-                key={app._id}
-                className={`bg-surface-container-high/40 border-l-2 ${app.status === "APPROVED" ? "border-primary" : app.status === "PENDING" ? "border-secondary" : app.status === "COMPLETED" ? "border-outline-variant/30 opacity-80" : "border-error/30 opacity-60"} p-6 flex items-center justify-between group hover:bg-surface-container-high/60 transition-colors`}
+      {/* Filter tabs + Appointment list */}
+      <section className="space-y-4">
+        <div
+          role="tablist"
+          aria-label="Filter appointments"
+          className="flex flex-wrap gap-2"
+        >
+          {FILTER_TABS.map((tab) => {
+            const active = filterTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFilterTab(tab.key)}
+                className={`inline-flex items-center gap-2 h-10 px-4 rounded-full text-sm font-medium border transition-colors ${
+                  active
+                    ? "bg-primary-container text-on-primary-container border-primary/30"
+                    : "bg-surface-container-low text-on-surface-variant border-outline-variant hover:bg-surface-container-high hover:text-on-surface"
+                }`}
               >
-                <div className="flex items-center gap-6 flex-1">
-                  <div className="w-12 h-12 bg-surface-container-highest flex flex-col items-center justify-center font-headline text-on-surface-variant/40 border border-outline-variant/10 shrink-0">
-                    <span className="text-lg font-bold text-on-surface group-hover:text-primary transition-colors">
-                      {app.slotId
-                        ? format(new Date(app.slotId.startTime), "dd")
-                        : "--"}
-                    </span>
-                    <span className="text-[8px] uppercase tracking-tighter">
-                      {app.slotId
-                        ? format(new Date(app.slotId.startTime), "MMM")
-                        : "UNK"}
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    {editingId === app._id ? (
-                      <div className="flex gap-2 items-center">
-                        <input
-                          type="text"
-                          className="bg-surface-container-highest border border-primary/30 p-1 text-sm text-on-surface outline-none flex-1 font-headline uppercase font-bold"
-                          value={newAgenda}
-                          onChange={(e) => setNewAgenda(e.target.value)}
-                          autoFocus
-                        />
-                        <button
-                          onClick={() => handleUpdateAgenda(app._id)}
-                          className="text-primary hover:text-white transition-colors"
-                        >
-                          <span className="material-symbols-outlined text-sm">
-                            check_circle
-                          </span>
-                        </button>
-                        <button
-                          onClick={() => setEditingId(null)}
-                          className="text-outline hover:text-white transition-colors"
-                        >
-                          <span className="material-symbols-outlined text-sm">
-                            cancel
-                          </span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-headline font-bold text-on-surface group-hover:text-primary transition-colors max-w-sm truncate uppercase">
-                          {app.agenda}
-                        </h3>
-                        {app.status === "PENDING" && (
-                          <button
-                            onClick={() => handleEditClick(app)}
-                            className="opacity-0 group-hover:opacity-100 text-outline hover:text-primary transition-all"
-                          >
-                            <span className="material-symbols-outlined text-[14px]">
-                              edit
+                <span>{tab.label}</span>
+                <span className="text-xs px-1.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant">
+                  {tabCount(tab.key)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {loading && <CardSkeleton count={3} />}
+
+        {!loading && error && <ErrorState onRetry={fetchAppointments} />}
+
+        {!loading && !error && filteredAppointments.length === 0 && (
+          <div className="bg-surface-container-low border border-outline-variant rounded-lg p-8 text-center space-y-3">
+            <p className="text-base text-on-surface-variant">
+              No appointments here yet. Find a faculty member to book your first
+              one.
+            </p>
+            <Link
+              to="/browse-faculty"
+              className="inline-flex items-center justify-center bg-primary text-on-primary rounded-md px-5 h-11 font-medium hover:opacity-90 transition-opacity"
+            >
+              Browse faculty
+            </Link>
+          </div>
+        )}
+
+        {!loading && !error && filteredAppointments.length > 0 && (
+          <div className="space-y-3">
+            {filteredAppointments.map((app) => {
+              const relative = app.slotId?.startTime
+                ? formatRelativeFuture(app.slotId.startTime)
+                : "";
+              return (
+                <div
+                  key={app._id}
+                  className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5 space-y-4"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3.5 flex-1 min-w-0">
+                      <Avatar
+                        name={app.facultyId?.name || "Faculty"}
+                        seed={app.facultyId?._id}
+                        src={app.facultyId?.avatarUrl}
+                        role="FACULTY_ROLE"
+                        size="md"
+                      />
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        {editingId === app._id ? (
+                          <div className="flex flex-wrap gap-2 items-center">
+                            <input
+                              type="text"
+                              className="flex-1 min-w-[200px] bg-surface-container-lowest border border-outline-variant rounded-md h-10 px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
+                              value={newAgenda}
+                              onChange={(e) => setNewAgenda(e.target.value)}
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateAgenda(app._id)}
+                              className="bg-primary text-on-primary rounded-md px-3 h-10 text-sm font-medium hover:opacity-90"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-3 h-10 text-sm font-medium"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-base font-semibold text-on-surface truncate">
+                              {app.agenda || "No agenda provided"}
+                            </h3>
+                            {app.status === "PENDING" && (
+                              <button
+                                type="button"
+                                onClick={() => handleEditClick(app)}
+                                aria-label="Edit agenda"
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
+                              >
+                                <span
+                                  className="material-symbols-outlined text-base"
+                                  aria-hidden="true"
+                                >
+                                  edit
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        <p className="text-sm text-on-surface-variant">
+                          {app.facultyId?.name || "Faculty"} ·{" "}
+                          {app.slotId?.type || "Meeting"} ·{" "}
+                          {app.slotId
+                            ? formatFriendlyDate(app.slotId.startTime)
+                            : "Time unavailable"}
+                          {relative ? ` (${relative})` : ""}
+                        </p>
+
+                        {app.responseNote && (
+                          <p className="text-sm text-on-surface-variant bg-surface-container rounded-md px-3 py-2 border border-outline-variant mt-2">
+                            <span className="font-medium text-on-surface">
+                              Note:{" "}
                             </span>
-                          </button>
+                            {app.responseNote}
+                          </p>
                         )}
                       </div>
-                    )}
-                    <p className="text-xs text-on-surface-variant/60 font-label uppercase tracking-widest mt-1">
-                      Prof. {app.facultyId?.name} •{" "}
-                      {app.slotId?.type || "Standard"} •{" "}
-                      {app.slotId
-                        ? format(new Date(app.slotId.startTime), "HH:mm")
-                        : "UNK"}
-                    </p>
+                    </div>
 
-                    {app.responseNote && (
-                      <div className="mt-2 p-2 bg-primary/5 border-l border-primary/20 flex items-start gap-2">
-                        <span className="material-symbols-outlined text-xs text-primary mt-0.5">
-                          info
-                        </span>
-                        <p className="text-[10px] text-primary/80 font-label uppercase leading-tight">
-                          Note: {app.responseNote}
-                        </p>
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {app.status === "APPROVED" && app.slotId?.startTime && (
+                        <button
+                          type="button"
+                          onClick={() => downloadAppointmentIcs(app)}
+                          className="inline-flex items-center gap-1.5 border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-3 h-10 text-xs font-medium transition-colors"
+                        >
+                          <span
+                            className="material-symbols-outlined text-base"
+                            aria-hidden="true"
+                          >
+                            calendar_add_on
+                          </span>
+                          <span>Add to calendar</span>
+                        </button>
+                      )}
+                      {(app.status === "PENDING" ||
+                        app.status === "APPROVED") && (
+                        <button
+                          type="button"
+                          onClick={() => setCancelTargetId(app._id)}
+                          className="inline-flex items-center border border-outline-variant text-error hover:bg-error-container/50 rounded-md px-3 h-10 text-xs font-medium transition-colors"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      <StatusChip status={app.status} />
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-outline-variant">
+                    <AppointmentStepper status={app.status} />
                   </div>
                 </div>
-                <div className="flex items-center gap-4 shrink-0">
-                  <span
-                    className={`px-3 py-1 text-[10px] font-label font-bold uppercase tracking-widest border ${
-                      app.status === "APPROVED"
-                        ? "bg-primary/10 text-primary border-primary/20"
-                        : app.status === "COMPLETED"
-                          ? "bg-surface-container-highest text-outline border-outline-variant/20"
-                          : app.status === "PENDING"
-                            ? "bg-secondary/10 text-secondary border-secondary/20"
-                            : "bg-error/10 text-error border-error/20"
-                    }`}
-                  >
-                    {app.status}
-                  </span>
-                </div>
-              </div>
-            ))}
-        </section>
-
-        {/* Sidebar Modules */}
-        <aside className="space-y-8">
-          {/* Visual Feed */}
-          <div className="relative overflow-hidden group border border-outline-variant/30">
-            <img
-              alt="Campus Telemetry"
-              className="w-full grayscale group-hover:grayscale-0 transition-all duration-700"
-              src="https://lh3.googleusercontent.com/aida-public/AB6AXuButJIooODiun8Ifi1l6A0HCp3ErLZJojJLOlsoT6DrQtFw1ccej0x_E3gQyFWn7k32pUny3ZZpzkX2t2JQL1WyVjMItaIK0n-w5PTT3KhsnbTwZKxQu5eW6n8Pv5ucSwtlyDBySrxOtN04tFLAdWcImSH1IMbISamQhY51eVkG458pFkHTwEPGP00zB4TykLRjMWhMongGz2F48Wfco4JoNB79D4bXGNeGg264WtDEF4MDu3iDuFS_OgnSDrjq_u_OgsZwhdsOeo7G"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-surface to-transparent opacity-60"></div>
-            <div className="absolute bottom-4 left-4">
-              <p className="font-label text-[10px] text-primary uppercase tracking-[0.4em] font-bold">
-                Unimeet Guidelines
-              </p>
-            </div>
-            <div className="absolute top-4 right-4 flex gap-2">
-              <div className="w-1 h-1 bg-primary"></div>
-              <div className="w-1 h-1 bg-primary"></div>
-              <div className="w-1 h-1 bg-primary/20"></div>
-            </div>
+              );
+            })}
           </div>
+        )}
+      </section>
 
-          {/* Advisory Alert */}
-          <div className="bg-error-container/20 p-6 border-l-2 border-error space-y-2">
-            <div className="flex items-center gap-2 text-error">
-              <span className="material-symbols-outlined text-sm">info</span>
-              <span className="font-headline text-[10px] font-bold uppercase tracking-widest">
-                Notice
-              </span>
-            </div>
-            <p className="text-xs text-on-error-container/80 font-label leading-relaxed">
-              Always ensure your profile details are up to date before
-              requesting an appointment with faculty members.
-            </p>
-          </div>
-        </aside>
-      </div>
+      <Modal
+        isOpen={Boolean(cancelTargetId)}
+        onClose={() => setCancelTargetId(null)}
+        onConfirm={handleConfirmCancel}
+        title="Cancel appointment"
+        message="Are you sure you want to cancel this appointment? The time slot will become available again."
+        confirmText="Cancel appointment"
+        cancelText="Keep"
+        type="danger"
+      />
     </div>
   );
 };

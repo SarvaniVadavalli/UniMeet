@@ -1,23 +1,31 @@
 const Issue = require('../models/Issue');
 
+const VALID_CATEGORIES = ['TECHNICAL', 'APPOINTMENT', 'BEHAVIORAL', 'OTHER'];
+const VALID_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+const VALID_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'];
+
 // @desc    Report a new issue
 // @route   POST /api/issues
 // @access  Private
 const reportIssue = async (req, res) => {
     const { subject, description, category, priority } = req.body;
 
+    if (!subject || !description || !String(subject).trim() || !String(description).trim()) {
+        return res.status(400).json({ message: 'Please provide both subject and description' });
+    }
+
     try {
         const issue = await Issue.create({
             reporter: req.user._id,
-            subject,
-            description,
-            category,
-            priority
+            subject: String(subject).trim(),
+            description: String(description).trim(),
+            category: VALID_CATEGORIES.includes(category) ? category : 'OTHER',
+            priority: VALID_PRIORITIES.includes(priority) ? priority : 'MEDIUM',
         });
 
-        res.status(201).json(issue);
-    } catch (error) {
-        res.status(500).json({ message: 'Failed to submit issue report' });
+        return res.status(201).json(issue);
+    } catch {
+        return res.status(500).json({ message: 'Failed to submit issue report' });
     }
 };
 
@@ -27,9 +35,9 @@ const reportIssue = async (req, res) => {
 const getMyIssues = async (req, res) => {
     try {
         const issues = await Issue.find({ reporter: req.user._id }).sort({ createdAt: -1 });
-        res.json(issues);
-    } catch (error) {
-        res.status(500).json({ message: 'Failed to fetch your issues' });
+        return res.json(issues);
+    } catch {
+        return res.status(500).json({ message: 'Failed to fetch your issues' });
     }
 };
 
@@ -41,9 +49,9 @@ const getAllIssues = async (req, res) => {
         const issues = await Issue.find({})
             .populate('reporter', 'name email role')
             .sort({ createdAt: -1 });
-        res.json(issues);
-    } catch (error) {
-        res.status(500).json({ message: 'Failed to fetch issues' });
+        return res.json(issues);
+    } catch {
+        return res.status(500).json({ message: 'Failed to fetch issues' });
     }
 };
 
@@ -52,6 +60,10 @@ const getAllIssues = async (req, res) => {
 // @access  Private/Admin
 const updateIssueStatus = async (req, res) => {
     const { status } = req.body;
+
+    if (!VALID_STATUSES.includes(status)) {
+        return res.status(400).json({ message: 'Invalid issue status' });
+    }
 
     try {
         const issue = await Issue.findById(req.params.id);
@@ -63,9 +75,9 @@ const updateIssueStatus = async (req, res) => {
         issue.status = status;
         await issue.save();
 
-        res.json(issue);
-    } catch (error) {
-        res.status(500).json({ message: 'Failed to update issue status' });
+        return res.json(issue);
+    } catch {
+        return res.status(500).json({ message: 'Failed to update issue status' });
     }
 };
 
@@ -73,5 +85,5 @@ module.exports = {
     reportIssue,
     getMyIssues,
     getAllIssues,
-    updateIssueStatus
+    updateIssueStatus,
 };

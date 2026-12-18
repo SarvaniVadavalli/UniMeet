@@ -1,44 +1,49 @@
 const User = require('../models/User');
 const generateToken = require('../utils/generateToken');
 const FacultyProfile = require('../models/Faculty');
+const TimeSlot = require('../models/TimeSlot');
+const Appointment = require('../models/Appointment');
 const crypto = require('crypto');
 
-// @desc    Register a new user
+// @desc    Register a new student user
 // @route   POST /api/auth
 // @access  Public
 const registerUser = async (req, res) => {
-    const { name, email, password, role } = req.body;
+    const { name, email, password } = req.body;
+
+    if (!name || !email || !password) {
+        return res.status(400).json({ message: 'Please provide name, email, and password' });
+    }
+
+    if (typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
 
     try {
-        const userExists = await User.findOne({ email });
+        const userExists = await User.findOne({ email: normalizedEmail });
 
         if (userExists) {
             return res.status(400).json({ message: 'User already exists' });
         }
 
+        // Public registration always creates a student account regardless of any role sent by client
         const user = await User.create({
-            name,
-            email,
+            name: String(name).trim(),
+            email: normalizedEmail,
             password,
-            role: role || 'STUDENT_ROLE',
+            role: 'STUDENT_ROLE',
         });
 
-        if (user.role === 'FACULTY_ROLE') {
-            await FacultyProfile.create({ user: user._id });
-        }
-
-        if (user) {
-            res.status(201).json({
-                _id: user._id,
-                name: user.name,
-                email: user.email,
-                role: user.role,
-                token: generateToken(user._id, user.role),
-            });
-        } else {
-            res.status(400).json({ message: 'Invalid user data' });
-        }
-    } catch (error) {
+        res.status(201).json({
+            _id: user._id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            token: generateToken(user._id, user.role),
+        });
+    } catch {
         res.status(500).json({ message: 'Server Error' });
     }
 };
@@ -49,22 +54,28 @@ const registerUser = async (req, res) => {
 const authUser = async (req, res) => {
     const { email, password } = req.body;
 
+    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
+        return res.status(400).json({ message: 'Please provide email and password' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     try {
-        const user = await User.findOne({ email });
+        const user = await User.findOne({ email: normalizedEmail });
 
         if (user && (await user.matchPassword(password))) {
-            res.json({
+            return res.json({
                 _id: user._id,
                 name: user.name,
                 email: user.email,
                 role: user.role,
                 token: generateToken(user._id, user.role),
             });
-        } else {
-            res.status(401).json({ message: 'Invalid email or password' });
         }
-    } catch (error) {
-        res.status(500).json({ message: 'Server Error' });
+
+        return res.status(401).json({ message: 'Invalid email or password' });
+    } catch {
+        return res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -73,20 +84,19 @@ const authUser = async (req, res) => {
 // @access  Private
 const getUserProfile = async (req, res) => {
     try {
-        const user = await User.findById(req.user._id);
+        const user = await User.findById(req.user._id).select('-password');
 
         if (user) {
-            res.json({
+            return res.json({
                 _id: user._id,
                 name: user.name,
                 email: user.email,
                 role: user.role,
             });
-        } else {
-            res.status(404).json({ message: 'User not found' });
         }
-    } catch (error) {
-        res.status(500).json({ message: 'Server Error' });
+        return res.status(404).json({ message: 'User not found' });
+    } catch {
+        return res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -94,37 +104,44 @@ const getUserProfile = async (req, res) => {
 // @route   POST /api/auth/forgotpassword
 // @access  Public
 const forgotPassword = async (req, res) => {
+    // Email delivery is not configured in this deployment; disable token generation in production
+    if (process.env.NODE_ENV === 'production' && !process.env.SMTP_HOST) {
+        return res.status(503).json({
+            message: 'Password reset via email is not configured on this server. Please contact an administrator.',
+        });
+    }
+
     const { email } = req.body;
+    if (!email || typeof email !== 'string') {
+        return res.status(400).json({ message: 'Please provide a valid email address' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     try {
-        const user = await User.findOne({ email });
+        const user = await User.findOne({ email: normalizedEmail });
         if (!user) {
-            return res.status(404).json({ message: 'User not found' });
+            return res.status(200).json({
+                message: 'If an account exists for that email, reset instructions have been processed.',
+            });
         }
 
-        // Create reset token
-        const resetToken = crypto.randomBytes(20).toString('hex');
+        const resetToken = crypto.randomBytes(32).toString('hex');
 
-        // Hash token and set to resetPasswordToken field
         user.resetPasswordToken = crypto
             .createHash('sha256')
             .update(resetToken)
             .digest('hex');
 
-        // Set expire
-        user.resetPasswordExpire = Date.now() + 10 * 60 * 1000; // 10 mins
-
+        user.resetPasswordExpire = Date.now() + 10 * 60 * 1000;
         await user.save();
 
-        // In a real app, send email here. For development, we return the token.
-        console.log(`[AUTH] Password reset token for ${email}: ${resetToken}`);
-        
-        res.status(200).json({ 
-            message: 'Reset token generated (Check console)', 
-            token: resetToken // Returning token for easy testing in development
+        // Never return resetToken in the API response or log it in production
+        return res.status(200).json({
+            message: 'If an account exists for that email, reset instructions have been processed.',
         });
-    } catch (error) {
-        console.error('[AUTH_ERROR] Forgot password failed:', error);
-        res.status(500).json({ message: 'Server Error' });
+    } catch {
+        return res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -135,8 +152,15 @@ const resetPassword = async (req, res) => {
     const { password } = req.body;
     const { resettoken } = req.params;
 
+    if (!password || typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    }
+
+    if (!resettoken || typeof resettoken !== 'string') {
+        return res.status(400).json({ message: 'Invalid or expired token' });
+    }
+
     try {
-        // Hash token
         const resetPasswordToken = crypto
             .createHash('sha256')
             .update(resettoken)
@@ -151,16 +175,15 @@ const resetPassword = async (req, res) => {
             return res.status(400).json({ message: 'Invalid or expired token' });
         }
 
-        // Set new password
         user.password = password;
         user.resetPasswordToken = undefined;
         user.resetPasswordExpire = undefined;
 
         await user.save();
 
-        res.status(200).json({ message: 'Password reset successful' });
-    } catch (error) {
-        res.status(500).json({ message: 'Server Error' });
+        return res.status(200).json({ message: 'Password reset successful' });
+    } catch {
+        return res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -171,28 +194,43 @@ const updateUserProfile = async (req, res) => {
     try {
         const user = await User.findById(req.user._id);
 
-        if (user) {
-            user.name = req.body.name || user.name;
-            user.email = req.body.email || user.email;
-            
-            if (req.body.password) {
-                user.password = req.body.password;
-            }
-
-            const updatedUser = await user.save();
-
-            res.json({
-                _id: updatedUser._id,
-                name: updatedUser.name,
-                email: updatedUser.email,
-                role: updatedUser.role,
-                token: generateToken(updatedUser._id, updatedUser.role),
-            });
-        } else {
-            res.status(404).json({ message: 'User not found' });
+        if (!user) {
+            return res.status(404).json({ message: 'User not found' });
         }
-    } catch (error) {
-        res.status(500).json({ message: 'Server Error' });
+
+        if (req.body.name && typeof req.body.name === 'string') {
+            user.name = req.body.name.trim();
+        }
+
+        if (req.body.email && typeof req.body.email === 'string') {
+            const nextEmail = req.body.email.trim().toLowerCase();
+            if (nextEmail !== user.email) {
+                const emailTaken = await User.findOne({ email: nextEmail });
+                if (emailTaken) {
+                    return res.status(400).json({ message: 'Email is already in use' });
+                }
+                user.email = nextEmail;
+            }
+        }
+
+        if (req.body.password) {
+            if (typeof req.body.password !== 'string' || req.body.password.length < 6) {
+                return res.status(400).json({ message: 'Password must be at least 6 characters' });
+            }
+            user.password = req.body.password;
+        }
+
+        const updatedUser = await user.save();
+
+        return res.json({
+            _id: updatedUser._id,
+            name: updatedUser.name,
+            email: updatedUser.email,
+            role: updatedUser.role,
+            token: generateToken(updatedUser._id, updatedUser.role),
+        });
+    } catch {
+        return res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -203,20 +241,35 @@ const deleteUserProfile = async (req, res) => {
     try {
         const user = await User.findById(req.user._id);
 
-        if (user) {
-            // Delete FacultyProfile if it exists
-            if (user.role === 'FACULTY_ROLE') {
-                await FacultyProfile.findOneAndDelete({ user: user._id });
-            }
-
-            await User.findByIdAndDelete(req.user._id);
-            res.json({ message: 'User removed' });
-        } else {
-            res.status(404).json({ message: 'User not found' });
+        if (!user) {
+            return res.status(404).json({ message: 'User not found' });
         }
-    } catch (error) {
-        console.error('[AUTH_ERROR] Delete profile failed:', error);
-        res.status(500).json({ message: 'Server Error' });
+
+        if (user.role === 'FACULTY_ROLE') {
+            await FacultyProfile.findOneAndDelete({ user: user._id });
+            const slots = await TimeSlot.find({ facultyId: user._id });
+            const slotIds = slots.map((s) => s._id);
+            await Appointment.deleteMany({ slotId: { $in: slotIds } });
+            await TimeSlot.deleteMany({ facultyId: user._id });
+        } else if (user.role === 'STUDENT_ROLE') {
+            const activeApps = await Appointment.find({
+                studentId: user._id,
+                status: { $in: ['PENDING', 'APPROVED'] },
+            });
+            const slotIdsToRelease = activeApps.map((a) => a.slotId);
+            if (slotIdsToRelease.length > 0) {
+                await TimeSlot.updateMany(
+                    { _id: { $in: slotIdsToRelease } },
+                    { $set: { status: 'AVAILABLE' } }
+                );
+            }
+            await Appointment.deleteMany({ studentId: user._id });
+        }
+
+        await User.findByIdAndDelete(req.user._id);
+        return res.json({ message: 'User removed' });
+    } catch {
+        return res.status(500).json({ message: 'Server Error' });
     }
 };
 

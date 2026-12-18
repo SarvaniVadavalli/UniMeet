@@ -16,24 +16,38 @@ const appointmentSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.ObjectId,
             ref: 'TimeSlot',
             required: true,
-            unique: true, // Crucial: One appointment per time slot max. Acts as secondary safety.
         },
         status: {
             type: String,
-            enum: ['PENDING', 'APPROVED', 'REJECTED', 'COMPLETED'],
+            enum: ['PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'CANCELLED'],
             default: 'PENDING',
             required: true,
         },
         agenda: {
             type: String,
+            trim: true,
+            maxlength: 500,
         },
         responseNote: {
             type: String,
-            default: ''
-        }
+            trim: true,
+            maxlength: 500,
+            default: '',
+        },
     },
     {
         timestamps: true,
+    }
+);
+
+// Prevent multiple active appointments for the same time slot while allowing re-booking after rejection/cancellation
+appointmentSchema.index(
+    { slotId: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            status: { $in: ['PENDING', 'APPROVED', 'COMPLETED'] },
+        },
     }
 );
 

@@ -1,53 +1,64 @@
-import React, { useContext, useEffect, useState } from "react";
-// Force Refresh: 2026-04-27 18:05
-import { format, addHours } from "date-fns";
+import React, { useCallback, useContext, useEffect, useState, useMemo } from "react";
+import { format, addHours, isToday, isTomorrow } from "date-fns";
 import { AuthContext } from "../context/AuthContext";
 import { getMySlots, createSlot, deleteSlot } from "../services/slotService";
 import toast from "react-hot-toast";
-import NexusModal from "../components/NexusModal";
+import Modal from "../components/Modal";
+import { CardSkeleton } from "../components/Skeleton";
+import ErrorState from "../components/ErrorState";
+
+const SLOT_TYPES = [
+  "General Query",
+  "Project Discussion",
+  "Doubt Clearing",
+  "Mentorship",
+  "Career Guidance",
+];
 
 const ManageSlots = () => {
   const { user } = useContext(AuthContext);
   const [slots, setSlots] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [slotToDelete, setSlotToDelete] = useState(null);
 
-  // Slot Creation Form State
   const [newSlotDate, setNewSlotDate] = useState("");
   const [newSlotTime, setNewSlotTime] = useState("");
   const [newSlotType, setNewSlotType] = useState("General Query");
 
-  const fetchSlots = async () => {
+  const fetchSlots = useCallback(async () => {
+    setLoading(true);
+    setError(false);
     try {
       const fetchedSlots = await getMySlots();
       setSlots(fetchedSlots);
-      setLoading(false);
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      console.error(err);
+      setError(true);
+    } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (user && user._id) {
       fetchSlots();
     }
-  }, [user]);
+  }, [user, fetchSlots]);
 
-  const handleCreateSlot = async () => {
+  const handleCreateSlot = async (e) => {
+    e.preventDefault();
     if (!newSlotDate || !newSlotTime) {
-      toast.error("Please select BOTH a date and time.");
+      toast.error("Please select both a date and a time.");
       return;
     }
 
     try {
       const startDateTime = new Date(`${newSlotDate}T${newSlotTime}`);
-
       if (isNaN(startDateTime.getTime())) {
-        toast.error("Invalid Date or Time selected.");
+        toast.error("Please choose a valid date and time.");
         return;
       }
 
@@ -59,259 +70,225 @@ const ManageSlots = () => {
 
       setNewSlotDate("");
       setNewSlotTime("");
-      toast.success("Appointment Slot Created");
+      toast.success("Slot added");
       fetchSlots();
-    } catch (error) {
-      console.error("Slot Creation Error:", error);
+    } catch (err) {
+      console.error("Slot Creation Error:", err);
       const message =
-        error.response?.data?.message ||
-        error.response?.data?.error ||
-        "Slot Creation Failed";
+        err.response?.data?.message ||
+        err.response?.data?.error ||
+        "Couldn't add slot. Please try again.";
       toast.error(message);
     }
   };
 
   const handleDeleteSlot = async () => {
     if (!slotToDelete) return;
-
     setIsModalOpen(false);
     try {
       await deleteSlot(slotToDelete);
-      toast.success("Slot Deleted");
+      toast.success("Slot deleted");
       fetchSlots();
-    } catch (error) {
-      console.error(error);
-      toast.error("Failed to Delete Slot");
+    } catch (err) {
+      console.error(err);
+      toast.error("Couldn't delete slot. Please try again.");
     } finally {
       setSlotToDelete(null);
     }
   };
 
+  const slotsByDate = useMemo(() => {
+    const groups = {};
+    slots.forEach((slot) => {
+      const dayKey = format(new Date(slot.startTime), "yyyy-MM-dd");
+      if (!groups[dayKey]) groups[dayKey] = [];
+      groups[dayKey].push(slot);
+    });
+    return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b));
+  }, [slots]);
+
+  const formatDayHeading = (dayKey) => {
+    const date = new Date(dayKey + "T00:00:00");
+    if (isToday(date)) return "Today";
+    if (isTomorrow(date)) return "Tomorrow";
+    return format(date, "EEEE, MMM d, yyyy");
+  };
+
+  const bookedCount = slots.filter((s) => s.status === "BOOKED").length;
+
   return (
-    <div className="w-full">
-      <div className="relative mb-8">
-        <div className="absolute -left-4 top-0 w-1 h-8 bg-primary"></div>
-        <h1 className="text-3xl font-headline font-bold tracking-tighter text-on-surface uppercase">
-          Manage Availability
-        </h1>
-        <p className="text-xs font-label text-outline uppercase tracking-[0.2em] mt-1">
-          Configure your open windows for student mentorship
-        </p>
-      </div>
+    <div className="w-full space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl md:text-4xl font-semibold text-on-surface">
+            Manage slots
+          </h1>
+          <p className="text-sm text-on-surface-variant mt-1">
+            Add open office-hour windows for students to book.
+          </p>
+        </div>
 
-      <div className="grid grid-cols-12 gap-8">
-        {/* Slot Management Main Panel */}
-        <div className="col-span-12 lg:col-span-9">
-          <div className="bg-surface-container-low p-8 border border-outline-variant/10 relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 blur-3xl rounded-full"></div>
+        <div className="flex gap-4 text-sm text-on-surface-variant">
+          <span>
+            <strong className="text-on-surface">{slots.length}</strong> total
+            slots
+          </span>
+          <span>
+            <strong className="text-primary">{bookedCount}</strong> booked
+          </span>
+        </div>
+      </header>
 
-            <div className="flex justify-between items-end mb-8">
-              <div>
-                <h2 className="font-headline text-xl font-bold tracking-tight uppercase text-on-surface">
-                  Scheduling Matrix
-                </h2>
-                <p className="text-[10px] font-label text-outline-variant uppercase tracking-widest mt-1">
-                  Active appointment windows for current semester
-                </p>
-              </div>
-              <div className="hidden md:flex items-center gap-2">
-                <span className="w-2 h-2 bg-primary"></span>
-                <span className="text-[10px] font-label text-on-surface-variant uppercase">
-                  Academic Year 2026/27
-                </span>
-              </div>
-            </div>
+      {/* Add slot form */}
+      <section className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5 md:p-6">
+        <h2 className="text-xl font-semibold text-on-surface mb-4">Add slot</h2>
+        <form
+          onSubmit={handleCreateSlot}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end"
+        >
+          <div>
+            <label
+              htmlFor="slot-date"
+              className="block text-sm font-medium text-on-surface mb-1.5"
+            >
+              Date
+            </label>
+            <input
+              id="slot-date"
+              type="date"
+              value={newSlotDate}
+              onChange={(e) => setNewSlotDate(e.target.value)}
+              className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
+            />
+          </div>
 
-            {/* Scheduling Grid */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-12">
-              {loading && (
-                <p className="col-span-full py-12 text-center text-xs font-label uppercase animate-pulse">
-                  Scanning Grid...
-                </p>
-              )}
-              {!loading && slots.length === 0 && (
-                <p className="col-span-full py-12 text-center text-xs font-label text-outline uppercase">
-                  No Active Slots Configured
-                </p>
-              )}
-              {!loading &&
-                slots.map((slot) => (
-                  <div
-                    key={slot._id}
-                    className={`group relative bg-surface-container p-4 border-l-4 transition-all duration-300 ${slot.status === "BOOKED" ? "border-primary opacity-50 bg-primary/5" : "border-outline-variant/20 hover:border-primary/50"}`}
-                  >
-                    <div className="flex justify-between items-start mb-2">
-                      <span className="text-[9px] font-label font-bold tracking-widest text-primary uppercase bg-primary/10 px-2 py-0.5 chamfer-tr">
-                        {slot.type || "SESSION_NODE"}
-                      </span>
-                      {slot.status === "BOOKED" ? (
-                        <span className="material-symbols-outlined text-primary text-xs">
-                          lock
+          <div>
+            <label
+              htmlFor="slot-time"
+              className="block text-sm font-medium text-on-surface mb-1.5"
+            >
+              Start time
+            </label>
+            <input
+              id="slot-time"
+              type="time"
+              value={newSlotTime}
+              onChange={(e) => setNewSlotTime(e.target.value)}
+              className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="slot-type"
+              className="block text-sm font-medium text-on-surface mb-1.5"
+            >
+              Session type
+            </label>
+            <select
+              id="slot-type"
+              value={newSlotType}
+              onChange={(e) => setNewSlotType(e.target.value)}
+              className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
+            >
+              {SLOT_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="submit"
+            className="bg-primary text-on-primary rounded-md px-5 h-11 font-medium hover:opacity-90 active:opacity-80 transition-opacity"
+          >
+            Add slot
+          </button>
+        </form>
+      </section>
+
+      {/* Slots grouped by date */}
+      <section className="space-y-4">
+        {loading && <CardSkeleton count={3} />}
+
+        {!loading && error && <ErrorState onRetry={fetchSlots} />}
+
+        {!loading && !error && slotsByDate.length === 0 && (
+          <div className="bg-surface-container-low border border-outline-variant rounded-lg p-8 text-center text-sm text-on-surface-variant">
+            No slots yet. Use the form above to add your first availability
+            window.
+          </div>
+        )}
+
+        {!loading &&
+          !error &&
+          slotsByDate.map(([dayKey, daySlots]) => (
+            <div
+              key={dayKey}
+              className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5 space-y-3"
+            >
+              <h3 className="text-base font-semibold text-on-surface">
+                {formatDayHeading(dayKey)}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {daySlots.map((slot) => {
+                  const isBooked = slot.status === "BOOKED";
+                  return (
+                    <div
+                      key={slot._id}
+                      className="flex items-center justify-between gap-3 p-3.5 rounded-md bg-surface-container border border-outline-variant"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-base font-semibold text-on-surface">
+                          {format(new Date(slot.startTime), "h:mm a")}
+                        </p>
+                        <p className="text-xs text-on-surface-variant truncate">
+                          {slot.type || "Meeting"}
+                        </p>
+                      </div>
+
+                      {isBooked ? (
+                        <span className="text-xs font-medium rounded-full px-2.5 py-1 bg-primary-container text-on-primary-container shrink-0">
+                          Booked
                         </span>
                       ) : (
                         <button
+                          type="button"
                           onClick={() => {
                             setSlotToDelete(slot._id);
                             setIsModalOpen(true);
                           }}
-                          className="opacity-0 group-hover:opacity-100 transition-opacity"
+                          aria-label={`Delete slot at ${format(new Date(slot.startTime), "h:mm a")}`}
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-md text-on-surface-variant hover:bg-error-container hover:text-error transition-colors shrink-0"
                         >
-                          <span className="material-symbols-outlined text-error text-xs hover:scale-110">
+                          <span
+                            className="material-symbols-outlined text-lg"
+                            aria-hidden="true"
+                          >
                             delete
                           </span>
                         </button>
                       )}
                     </div>
-                    <p className="font-headline text-lg font-bold text-on-surface leading-tight mt-2">
-                      {format(new Date(slot.startTime), "HH:mm")}
-                    </p>
-                    <p className="text-[9px] text-outline uppercase font-mono tracking-tighter">
-                      {format(new Date(slot.startTime), "MMM dd, yyyy")}
-                    </p>
-                    <div className="flex justify-between items-center mt-4 pt-2 border-t border-outline-variant/5">
-                      <span
-                        className={`text-[8px] font-label uppercase px-1.5 py-0.5 ${slot.status === "BOOKED" ? "text-primary" : "text-outline-variant"}`}
-                      >
-                        {slot.status}
-                      </span>
-                      <span className="text-[8px] font-mono text-outline-variant uppercase">
-                        REF_{slot._id.slice(-4).toUpperCase()}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-            </div>
-
-            {/* Creation Form Section */}
-            <div className="border-t border-outline-variant/10 pt-8">
-              <div className="flex items-center gap-3 mb-6">
-                <span className="material-symbols-outlined text-primary text-sm">
-                  add_circle
-                </span>
-                <h3 className="text-xs font-headline font-bold text-primary uppercase tracking-widest">
-                  Register New Availability Window
-                </h3>
-              </div>
-
-              <div className="flex flex-col md:flex-row items-end gap-6 bg-surface-container-high/30 p-6 border border-outline-variant/10 chamfer-tr">
-                <div className="flex-1 w-full space-y-2">
-                  <label className="text-[10px] font-label text-outline-variant uppercase tracking-widest">
-                    Select Date
-                  </label>
-                  <input
-                    type="date"
-                    value={newSlotDate}
-                    onChange={(e) => setNewSlotDate(e.target.value)}
-                    className="w-full bg-surface-container p-3 text-sm text-on-surface border border-outline-variant/20 focus:outline-none focus:border-primary transition-colors"
-                  />
-                </div>
-                <div className="flex-1 w-full space-y-2">
-                  <label className="text-[10px] font-label text-outline-variant uppercase tracking-widest">
-                    Start Time
-                  </label>
-                  <input
-                    type="time"
-                    value={newSlotTime}
-                    onChange={(e) => setNewSlotTime(e.target.value)}
-                    className="w-full bg-surface-container p-3 text-sm text-on-surface border border-outline-variant/20 focus:outline-none focus:border-primary transition-colors"
-                  />
-                </div>
-                <div className="flex-1 w-full space-y-2">
-                  <label className="text-[10px] font-label text-outline-variant uppercase tracking-widest">
-                    Session Logic
-                  </label>
-                  <select
-                    value={newSlotType}
-                    onChange={(e) => setNewSlotType(e.target.value)}
-                    className="w-full bg-surface-container p-3 text-sm text-on-surface border border-outline-variant/20 focus:outline-none focus:border-primary transition-colors uppercase"
-                  >
-                    <option value="General Query">General Query</option>
-                    <option value="Project Discussion">
-                      Project Discussion
-                    </option>
-                    <option value="Doubt Clearing">Doubt Clearing</option>
-                    <option value="Mentorship">Mentorship</option>
-                    <option value="Career Guidance">Career Guidance</option>
-                  </select>
-                </div>
-                <div className="flex-none">
-                  <button
-                    onClick={handleCreateSlot}
-                    className="h-[46px] px-8 bg-primary text-on-primary font-headline font-bold uppercase tracking-widest hover:brightness-110 active:scale-95 transition-all chamfer-btn border-0"
-                  >
-                    + CREATE_SLOT
-                  </button>
-                </div>
+                  );
+                })}
               </div>
             </div>
-          </div>
-        </div>
+          ))}
+      </section>
 
-        {/* Sidebar Metrics */}
-        <div className="col-span-12 lg:col-span-3 space-y-6">
-          <div className="bg-surface-container p-6 border-l-2 border-primary">
-            <h4 className="text-[10px] font-label text-outline uppercase tracking-widest mb-4">
-              Availability Summary
-            </h4>
-            <div className="space-y-4">
-              <div className="flex justify-between items-center">
-                <span className="text-xs text-on-surface-variant font-body">
-                  Active Slots
-                </span>
-                <span className="text-lg font-headline font-bold text-primary">
-                  {slots.length}
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-xs text-on-surface-variant font-body">
-                  Booked Ratio
-                </span>
-                <span className="text-lg font-headline font-bold text-secondary">
-                  {slots.length > 0
-                    ? Math.round(
-                        (slots.filter((s) => s.status === "BOOKED").length /
-                          slots.length) *
-                          100,
-                      )
-                    : 0}
-                  %
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-surface-container-high/40 p-6 border border-outline-variant/10">
-            <h4 className="text-[10px] font-label text-outline uppercase tracking-widest mb-4">
-              Node Status
-            </h4>
-            <div className="flex items-center gap-3 text-primary">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
-              </span>
-              <span className="text-[10px] font-headline font-bold uppercase">
-                Uptime Optimal
-              </span>
-            </div>
-            <p className="text-[9px] text-outline-variant mt-2 leading-relaxed font-body">
-              All scheduling systems are operational. Synchronized with global
-              UniMeet Platform.
-            </p>
-          </div>
-        </div>
-      </div>
-      {/* Action Modals */}
-      <NexusModal
+      <Modal
         isOpen={isModalOpen}
         onClose={() => {
           setIsModalOpen(false);
           setSlotToDelete(null);
         }}
         onConfirm={handleDeleteSlot}
-        title="Delete Slot"
-        message="Are you sure you want to permanently delete this availability window? Students will no longer be able to book this time."
-        confirmText="DELETE"
-        cancelText="CANCEL"
+        title="Delete slot"
+        message="Are you sure you want to delete this open slot? Students will no longer be able to book it."
+        confirmText="Delete slot"
+        cancelText="Cancel"
         type="danger"
       />
     </div>

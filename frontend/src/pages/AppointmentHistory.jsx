@@ -1,93 +1,151 @@
-import React, { useContext, useEffect, useState } from "react";
-import { format } from "date-fns";
+import React, { useCallback, useContext, useEffect, useState, useMemo } from "react";
 import { AuthContext } from "../context/AuthContext";
 import {
   getMyAppointments,
   updateAppointmentStatus,
 } from "../services/appointmentService";
+import { statusLabel } from "../utils/labels";
 import toast from "react-hot-toast";
 import AppointmentCard from "../components/AppointmentCard";
+import Modal from "../components/Modal";
+import { GridCardSkeleton } from "../components/Skeleton";
+import ErrorState from "../components/ErrorState";
 
-const FacultyAppointments = () => {
+const FILTERS = ["PENDING", "APPROVED", "COMPLETED", "REJECTED", "ALL"];
+
+const AppointmentHistory = () => {
   const { user } = useContext(AuthContext);
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [filter, setFilter] = useState("PENDING");
   const [responseNotes, setResponseNotes] = useState({});
+  const [rejectTargetId, setRejectTargetId] = useState(null);
 
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
+    setLoading(true);
+    setError(false);
     try {
       const fetched = await getMyAppointments();
       setAppointments(fetched);
-      setLoading(false);
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      console.error(err);
+      setError(true);
+    } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (user && user._id) {
       fetchAppointments();
     }
-  }, [user]);
+  }, [user, fetchAppointments]);
 
-  const handleUpdateStatus = async (id, status) => {
+  const executeStatusUpdate = async (id, status) => {
     try {
       const note = responseNotes[id] || "";
       await updateAppointmentStatus(id, status, note);
-      toast.success(`Request ${status}`);
+      toast.success(`Request ${statusLabel(status).toLowerCase()}`);
       fetchAppointments();
     } catch (err) {
       console.error(err);
-      const message = err.response?.data?.message || "Error updating status";
+      const message =
+        err.response?.data?.message || "Couldn't update request status.";
       toast.error(message);
     }
   };
 
-  const filteredApps = appointments.filter(
-    (a) => filter === "ALL" || a.status === filter,
-  );
+  const handleUpdateStatus = (id, status) => {
+    if (status === "REJECTED") {
+      setRejectTargetId(id);
+      return;
+    }
+    executeStatusUpdate(id, status);
+  };
+
+  const handleConfirmReject = async () => {
+    if (!rejectTargetId) return;
+    const id = rejectTargetId;
+    setRejectTargetId(null);
+    await executeStatusUpdate(id, "REJECTED");
+  };
+
+  const filteredApps = useMemo(() => {
+    const list = appointments.filter(
+      (a) => filter === "ALL" || a.status === filter,
+    );
+    return [...list].sort((a, b) => {
+      if (a.status === "PENDING" && b.status !== "PENDING") return -1;
+      if (a.status !== "PENDING" && b.status === "PENDING") return 1;
+      return 0;
+    });
+  }, [appointments, filter]);
 
   return (
-    <div className="w-full">
-      <div className="relative mb-8 flex justify-between items-end">
+    <div className="w-full space-y-6">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <div className="absolute -left-4 top-0 w-1 h-8 bg-secondary"></div>
-          <h1 className="text-3xl font-headline font-bold tracking-tighter text-on-surface uppercase">
-            Appointment Requests
+          <h1 className="text-3xl md:text-4xl font-semibold text-on-surface">
+            Appointment requests
           </h1>
-          <p className="text-xs font-label text-outline uppercase tracking-[0.2em] mt-1">
-            Review and validate incoming student session packets
+          <p className="text-sm text-on-surface-variant mt-1">
+            Review and respond to student meeting requests.
           </p>
         </div>
 
-        <div className="flex bg-surface-container border border-outline-variant/10 p-1">
-          {["PENDING", "APPROVED", "COMPLETED", "REJECTED", "ALL"].map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-4 py-1.5 text-[10px] font-label uppercase tracking-widest transition-all ${filter === f ? "bg-secondary text-on-secondary" : "text-outline hover:text-on-surface"}`}
-            >
-              {f}
-            </button>
-          ))}
+        <div
+          role="tablist"
+          aria-label="Filter requests"
+          className="flex flex-wrap gap-2"
+        >
+          {FILTERS.map((f) => {
+            const active = filter === f;
+            return (
+              <button
+                key={f}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFilter(f)}
+                className={`h-10 px-4 rounded-full text-sm font-medium border transition-colors ${
+                  active
+                    ? "bg-primary-container text-on-primary-container border-primary/30"
+                    : "bg-surface-container-low text-on-surface-variant border-outline-variant hover:bg-surface-container-high hover:text-on-surface"
+                }`}
+              >
+                {f === "ALL" ? "All" : statusLabel(f)}
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {loading && (
-          <div className="col-span-full py-20 text-center text-xs font-label uppercase animate-pulse">
-            Scanning Timelines...
-          </div>
-        )}
-        {!loading && filteredApps.length === 0 && (
-          <div className="col-span-full py-20 text-center text-xs font-label text-outline uppercase border border-dashed border-outline-variant/20">
-            No requests data found in sector
-          </div>
-        )}
-        {!loading &&
-          filteredApps.map((app) => (
+      {loading && <GridCardSkeleton count={6} />}
+
+      {!loading && error && <ErrorState onRetry={fetchAppointments} />}
+
+      {!loading && !error && filteredApps.length === 0 && (
+        <div className="bg-surface-container-low border border-outline-variant rounded-lg p-12 text-center space-y-3">
+          <p className="text-sm text-on-surface-variant">
+            No {filter === "ALL" ? "" : statusLabel(filter).toLowerCase()}{" "}
+            appointment requests right now.
+          </p>
+          {filter !== "ALL" && (
+            <button
+              type="button"
+              onClick={() => setFilter("ALL")}
+              className="border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-4 h-10 text-sm font-medium"
+            >
+              Show all requests
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && !error && filteredApps.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredApps.map((app) => (
             <AppointmentCard
               key={app._id}
               appointment={app}
@@ -99,9 +157,21 @@ const FacultyAppointments = () => {
               }
             />
           ))}
-      </div>
+        </div>
+      )}
+
+      <Modal
+        isOpen={Boolean(rejectTargetId)}
+        onClose={() => setRejectTargetId(null)}
+        onConfirm={handleConfirmReject}
+        title="Reject appointment request"
+        message="Are you sure you want to reject this request? The student will be notified."
+        confirmText="Reject request"
+        cancelText="Cancel"
+        type="danger"
+      />
     </div>
   );
 };
 
-export default FacultyAppointments;
+export default AppointmentHistory;

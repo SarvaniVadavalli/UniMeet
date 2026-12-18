@@ -26,3 +26,8 @@ export const updateAppointmentAgenda = async (id, agenda) => {
   const response = await api.patch(`appointments/${id}/agenda`, { agenda });
   return response.data;
 };
+
+export const cancelAppointment = async (id) => {
+  const response = await api.patch(`appointments/${id}/cancel`);
+  return response.data;
+};

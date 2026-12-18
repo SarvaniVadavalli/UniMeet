@@ -1,16 +1,24 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { useLocation } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 import {
   getGlobalStats,
   getAllUsers,
+  createUser,
   getAllAppointments,
   deleteUser,
 } from "../services/adminService";
+import { getFaculties } from "../services/facultyService";
 import { getAllIssues, updateIssueStatus } from "../services/issueService";
+import { roleLabel, statusLabel } from "../utils/labels";
+import { formatFriendlyDate, isWithinThisWeek } from "../utils/dates";
+import Avatar from "../components/Avatar";
+import StatusChip from "../components/StatusChip";
+import Modal from "../components/Modal";
+import { CardSkeleton } from "../components/Skeleton";
+import ErrorState from "../components/ErrorState";
 import toast from "react-hot-toast";
-import NexusModal from "../components/NexusModal";
 
 const AdminDashboard = () => {
   const { user } = useContext(AuthContext);
@@ -21,6 +29,8 @@ const AdminDashboard = () => {
   const isIssuesView = location.pathname === "/admin/issues";
 
   const [appointments, setAppointments] = useState([]);
+  const [allAppointments, setAllAppointments] = useState([]);
+  const [faculties, setFaculties] = useState([]);
   const [users, setUsers] = useState([]);
   const [issues, setIssues] = useState([]);
   const [stats, setStats] = useState({
@@ -32,66 +42,77 @@ const AdminDashboard = () => {
     rejected: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState("ALL");
 
-  // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [userToDelete, setUserToDelete] = useState(null);
+  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [newUser, setNewUser] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "FACULTY_ROLE",
+    department: "",
+    title: "",
+  });
 
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        if (isUsersView) {
-          const data = await getAllUsers();
-          setUsers(data);
-        } else if (isAppointmentsView) {
-          const data = await getAllAppointments();
-          setAppointments(data);
-        } else if (isIssuesView) {
-          const data = await getAllIssues();
-          setIssues(data);
-        } else {
-          const [statsData, appsData] = await Promise.all([
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    try {
+      if (isUsersView) {
+        const data = await getAllUsers();
+        setUsers(data);
+      } else if (isAppointmentsView) {
+        const data = await getAllAppointments();
+        setAppointments(data);
+      } else if (isIssuesView) {
+        const data = await getAllIssues();
+        setIssues(data);
+      } else {
+        const [statsData, appsData, issuesData, facultiesData] =
+          await Promise.all([
             getGlobalStats(),
             getAllAppointments(),
+            getAllIssues(),
+            getFaculties(),
           ]);
-          setStats(statsData);
-          setAppointments(appsData.slice(0, 5));
-        }
-      } catch (err) {
-        console.error("FETCH_ERROR:", err);
-        const errorMsg =
-          err.response?.data?.message || err.message || "System uplink failed";
-        toast.error(`Sync Failure: ${errorMsg}`);
-      } finally {
-        setLoading(false);
+        setStats(statsData);
+        setAllAppointments(appsData);
+        setAppointments(appsData.slice(0, 5));
+        setIssues(issuesData);
+        setFaculties(facultiesData);
       }
-    };
+    } catch (err) {
+      console.error(err);
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [isUsersView, isAppointmentsView, isIssuesView]);
+
+  useEffect(() => {
     fetchData();
-  }, [location.pathname, isUsersView, isAppointmentsView, isIssuesView]);
+  }, [fetchData]);
 
   const handleExport = () => {
-    if (appointments.length === 0) {
-      toast.error("No data available for extraction");
+    const list = isAppointmentsView ? appointments : allAppointments;
+    if (list.length === 0) {
+      toast.error("No appointments available to export.");
       return;
     }
 
-    const headers = [
-      "REF ID",
-      "Student",
-      "Faculty",
-      "Date",
-      "Status",
-      "Agenda",
-    ];
-    const rows = appointments.map((app) => [
+    const headers = ["ID", "Student", "Faculty", "Date", "Status", "Agenda"];
+    const rows = list.map((app) => [
       `"#${app._id.slice(-8).toUpperCase()}"`,
       `"${(app.studentId?.name || "N/A").replace(/"/g, '""')}"`,
       `"${(app.facultyId?.name || "N/A").replace(/"/g, '""')}"`,
       `"${app.slotId ? format(new Date(app.slotId.startTime), "dd MMM yyyy HH:mm") : "N/A"}"`,
-      `"${app.status}"`,
+      `"${statusLabel(app.status)}"`,
       `"${(app.agenda || "").replace(/"/g, '""')}"`,
     ]);
 
@@ -113,34 +134,53 @@ const AdminDashboard = () => {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    toast.success("Telemetry report generated successfully");
+    toast.success("CSV report downloaded");
   };
 
   const handleUpdateIssue = async (id, status) => {
     try {
       await updateIssueStatus(id, status);
-      toast.success(`Issue status updated to ${status}`);
+      toast.success("Issue status updated");
       const data = await getAllIssues();
       setIssues(data);
-    } catch (error) {
-      toast.error("Failed to update issue");
+    } catch {
+      toast.error("Couldn't update issue status.");
     }
   };
 
   const handleDeleteUser = async () => {
     if (!userToDelete) return;
-
     setIsModalOpen(false);
     try {
       await deleteUser(userToDelete);
-      toast.success("User eradicated cleanly");
-      // Refresh local user state
+      toast.success("User deleted");
       const data = await getAllUsers();
       setUsers(data);
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete user");
+      toast.error(err.response?.data?.message || "Couldn't delete user.");
     } finally {
       setUserToDelete(null);
+    }
+  };
+
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    try {
+      await createUser(newUser);
+      toast.success("User created");
+      setShowCreateUser(false);
+      setNewUser({
+        name: "",
+        email: "",
+        password: "",
+        role: "FACULTY_ROLE",
+        department: "",
+        title: "",
+      });
+      const data = await getAllUsers();
+      setUsers(data);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Couldn't create user.");
     }
   };
 
@@ -149,614 +189,684 @@ const AdminDashboard = () => {
     return app.status === statusFilter;
   });
 
-  return (
-    <div className="w-full">
-      {/* Page Header (Asymmetric) */}
-      <div className="flex flex-col lg:flex-row justify-between items-end gap-6 mb-8 border-b border-outline-variant/20 pb-6">
-        <div className="max-w-2xl">
-          <h2 className="text-5xl font-headline font-bold tracking-tight text-[#c7fffe] mb-2 leading-none uppercase">
-            {isUsersView
-              ? "User Management"
-              : isAppointmentsView
-                ? "Appointments Overview"
-                : isIssuesView
-                  ? "Issue Management"
-                  : "Admin Dashboard"}
-          </h2>
-          <p className="text-sm font-label text-[#c7fffe]/60 max-w-lg mb-2">
-            {isUsersView
-              ? "Complete directory of all registered personnel and access control."
-              : isAppointmentsView
-                ? "Global viewport of all cross-departmental booking requests."
-                : isIssuesView
-                  ? "Review and resolve reported complaints and technical system anomalies."
-                  : "Centralized administrative hub for appointment monitoring and platform usage analytics."}
-          </p>
-          <p className="text-on-surface-variant font-label tracking-widest uppercase text-xs">
-            System Administrator: {user?.name}
-          </p>
-        </div>
-        <div className="flex items-center gap-4">
-          <button
-            onClick={handleExport}
-            className="p-4 bg-primary/10 border border-primary/30 text-primary font-headline font-bold text-[10px] tracking-[0.2em] uppercase hover:bg-primary/20 transition-all flex items-center gap-2 chamfer-tr"
-          >
-            <span className="material-symbols-outlined text-sm">download</span>
-            Generate Report
-          </button>
-          <div className="flex gap-2">
-            <div className="p-4 bg-surface-container-low border border-outline-variant/30 chamfer-tr min-w-[140px]">
-              <p className="text-[10px] text-[#c7fffe]/40 font-headline tracking-widest uppercase">
-                Platform Reach
-              </p>
-              <p className="text-xl font-headline text-primary">
-                {loading ? "--" : stats.students + stats.faculty} USERS
-              </p>
-            </div>
-            <div className="p-4 bg-surface-container-low border border-outline-variant/30 chamfer-tr min-w-[140px]">
-              <p className="text-[10px] text-[#c7fffe]/40 font-headline tracking-widest uppercase">
-                Response Queue
-              </p>
-              <p className="text-xl font-headline text-secondary">
-                {loading ? "--" : stats.pending} PENDING
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+  const filteredUsers = useMemo(() => {
+    return users.filter((u) => {
+      const q = userSearch.toLowerCase();
+      const matchesText =
+        u.name?.toLowerCase().includes(q) ||
+        u.email?.toLowerCase().includes(q);
+      const matchesRole =
+        userRoleFilter === "ALL" || u.role === userRoleFilter;
+      return matchesText && matchesRole;
+    });
+  }, [users, userSearch, userRoleFilter]);
 
-      {/* View Switching */}
+  const appointmentsThisWeek = useMemo(
+    () =>
+      allAppointments.filter(
+        (app) => app.slotId?.startTime && isWithinThisWeek(app.slotId.startTime),
+      ).length,
+    [allAppointments],
+  );
+
+  const openReportsCount = useMemo(
+    () =>
+      issues.filter(
+        (i) => i.status === "OPEN" || i.status === "IN_PROGRESS",
+      ).length,
+    [issues],
+  );
+
+  const departmentBars = useMemo(() => {
+    const deptByFacultyId = {};
+    faculties.forEach((f) => {
+      deptByFacultyId[f._id] = f.profile?.department || "General";
+    });
+    const counts = {};
+    allAppointments.forEach((app) => {
+      const dept = deptByFacultyId[app.facultyId?._id] || "General";
+      counts[dept] = (counts[dept] || 0) + 1;
+    });
+    const entries = Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+    const max = entries[0]?.[1] || 1;
+    return entries.map(([label, value]) => ({
+      label,
+      value,
+      pct: Math.round((value / max) * 100),
+    }));
+  }, [faculties, allAppointments]);
+
+  const workloadBars = useMemo(() => {
+    const counts = {};
+    allAppointments.forEach((app) => {
+      const name = app.facultyId?.name || "Unknown";
+      counts[name] = (counts[name] || 0) + 1;
+    });
+    const entries = Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+    const max = entries[0]?.[1] || 1;
+    return entries.map(([label, value]) => ({
+      label,
+      value,
+      pct: Math.round((value / max) * 100),
+    }));
+  }, [allAppointments]);
+
+  const pageTitle = isUsersView
+    ? "Users"
+    : isAppointmentsView
+      ? "Appointments"
+      : isIssuesView
+        ? "Reported problems"
+        : "Admin dashboard";
+
+  const pageSubtitle = isUsersView
+    ? "Manage student, faculty, and admin accounts."
+    : isAppointmentsView
+      ? "View all scheduled and requested appointments across departments."
+      : isIssuesView
+        ? "Review and resolve problems reported by users."
+        : `Signed in as ${user?.name || "Admin"}`;
+
+  if (error) {
+    return <ErrorState onRetry={fetchData} />;
+  }
+
+  return (
+    <div className="w-full space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl md:text-4xl font-semibold text-on-surface">
+            {pageTitle}
+          </h1>
+          <p className="text-sm text-on-surface-variant mt-1">{pageSubtitle}</p>
+        </div>
+
+        {!isUsersView && !isIssuesView && (
+          <button
+            type="button"
+            onClick={handleExport}
+            className="inline-flex items-center justify-center gap-2 border border-outline-variant text-on-surface hover:bg-surface-container-high rounded-md px-4 h-11 text-sm font-medium transition-colors self-start sm:self-auto"
+          >
+            <span className="material-symbols-outlined text-lg" aria-hidden="true">
+              download
+            </span>
+            <span>Export CSV</span>
+          </button>
+        )}
+      </header>
+
+      {/* Users View */}
       {isUsersView && (
-        <div className="grid grid-cols-1 gap-6">
-          <div className="col-span-1 bg-surface-container-low p-6 border border-[#c7fffe]/5 relative overflow-hidden">
-            <div className="flex justify-between items-center mb-8">
-              <div>
-                <h3 className="text-xl font-headline font-bold text-[#c7fffe] uppercase tracking-widest">
-                  Active Personnel
-                </h3>
-                <p className="text-[10px] text-[#c7fffe]/40 tracking-widest font-label uppercase">
-                  Manage existing roles and system access
-                </p>
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row gap-3 flex-1">
+              <div className="relative flex-1 sm:max-w-xs">
+                <span
+                  className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-lg"
+                  aria-hidden="true"
+                >
+                  search
+                </span>
+                <input
+                  type="text"
+                  placeholder="Search by name or email"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 pl-10 pr-3 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
+                />
               </div>
+              <select
+                aria-label="Filter by role"
+                value={userRoleFilter}
+                onChange={(e) => setUserRoleFilter(e.target.value)}
+                className="bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none sm:w-48"
+              >
+                <option value="ALL">All roles</option>
+                <option value="STUDENT_ROLE">Student</option>
+                <option value="FACULTY_ROLE">Faculty</option>
+                <option value="ADMIN_ROLE">Admin</option>
+              </select>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="border-b border-[#c7fffe]/10">
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      NAME
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      EMAIL ENCRYPTION
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      ROLE ASSIGNMENT
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      DATE REGISTERED
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline text-right">
-                      ACTION
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#c7fffe]/5">
-                  {loading && (
+            <button
+              type="button"
+              onClick={() => setShowCreateUser((v) => !v)}
+              className="bg-primary text-on-primary rounded-md px-4 h-11 text-sm font-medium hover:opacity-90 transition-opacity shrink-0"
+            >
+              {showCreateUser ? "Close form" : "Add faculty / user"}
+            </button>
+          </div>
+
+          {showCreateUser && (
+            <form
+              onSubmit={handleCreateUser}
+              className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end"
+            >
+              <div>
+                <label className="block text-sm font-medium text-on-surface mb-1">
+                  Full name
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={newUser.name}
+                  onChange={(e) =>
+                    setNewUser({ ...newUser, name: e.target.value })
+                  }
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-sm text-on-surface"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-on-surface mb-1">
+                  Email
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={newUser.email}
+                  onChange={(e) =>
+                    setNewUser({ ...newUser, email: e.target.value })
+                  }
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-sm text-on-surface"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-on-surface mb-1">
+                  Temporary password
+                </label>
+                <input
+                  required
+                  minLength={6}
+                  type="password"
+                  value={newUser.password}
+                  onChange={(e) =>
+                    setNewUser({ ...newUser, password: e.target.value })
+                  }
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-sm text-on-surface"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-on-surface mb-1">
+                  Role
+                </label>
+                <select
+                  value={newUser.role}
+                  onChange={(e) =>
+                    setNewUser({ ...newUser, role: e.target.value })
+                  }
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-sm text-on-surface"
+                >
+                  <option value="FACULTY_ROLE">Faculty</option>
+                  <option value="STUDENT_ROLE">Student</option>
+                </select>
+              </div>
+              {newUser.role === "FACULTY_ROLE" && (
+                <div>
+                  <label className="block text-sm font-medium text-on-surface mb-1">
+                    Department
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Computer Science"
+                    value={newUser.department}
+                    onChange={(e) =>
+                      setNewUser({ ...newUser, department: e.target.value })
+                    }
+                    className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-sm text-on-surface"
+                  />
+                </div>
+              )}
+              <button
+                type="submit"
+                className="bg-primary text-on-primary rounded-md px-5 h-11 text-sm font-medium hover:opacity-90"
+              >
+                Create user
+              </button>
+            </form>
+          )}
+
+          {loading ? (
+            <CardSkeleton count={4} />
+          ) : (
+            <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card overflow-hidden">
+              <div className="overflow-x-auto max-h-[70vh]">
+                <table className="w-full text-left border-collapse">
+                  <thead className="sticky top-0 bg-surface-container border-b border-outline-variant z-10">
                     <tr>
-                      <td
-                        colSpan="5"
-                        className="py-8 text-center text-[10px] text-[#c7fffe]/40 font-headline uppercase animate-pulse"
-                      >
-                        Loading Directory...
-                      </td>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        User
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Email
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Role
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Joined
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant text-right">
+                        Action
+                      </th>
                     </tr>
-                  )}
-                  {!loading && users.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan="5"
-                        className="py-8 text-center text-[10px] text-[#c7fffe]/40 font-headline uppercase"
-                      >
-                        No users detected.
-                      </td>
-                    </tr>
-                  )}
-                  {!loading &&
-                    users.map((u) => (
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant">
+                    {filteredUsers.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan="5"
+                          className="py-8 text-center text-sm text-on-surface-variant"
+                        >
+                          No users match your filters.
+                        </td>
+                      </tr>
+                    )}
+                    {filteredUsers.map((u) => (
                       <tr
                         key={u._id}
-                        className="group hover:bg-[#c7fffe]/5 transition-colors"
+                        className="hover:bg-surface-container-high/50 transition-colors"
                       >
-                        <td className="py-4 px-4 text-[12px] font-bold text-[#c7fffe] uppercase">
-                          {u.name}
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3">
+                            <Avatar
+                              name={u.name}
+                              seed={u._id}
+                              src={u.avatarUrl}
+                              role={u.role}
+                              size="sm"
+                            />
+                            <span className="text-sm font-medium text-on-surface">
+                              {u.name}
+                            </span>
+                          </div>
                         </td>
-                        <td className="py-4 px-4 text-[11px] font-mono text-[#c7fffe]/60 tracking-tight">
+                        <td className="py-3.5 px-4 text-sm text-on-surface-variant">
                           {u.email}
                         </td>
-                        <td className="py-4 px-4">
+                        <td className="py-3.5 px-4">
                           <span
-                            className={`text-[9px] px-2 py-0.5 border uppercase font-bold tracking-widest ${
+                            className={`text-xs font-medium rounded-full px-2.5 py-1 ${
                               u.role === "ADMIN_ROLE"
-                                ? "border-primary/20 text-primary"
-                                : u.role === "FACULTY_ROLE"
-                                  ? "border-[#c7fffe]/20 text-[#c7fffe]/80"
-                                  : "border-secondary/20 text-secondary"
+                                ? "bg-primary-container text-on-primary-container"
+                                : "bg-secondary-container text-on-secondary-container"
                             }`}
                           >
-                            {u.role}
+                            {roleLabel(u.role)}
                           </span>
                         </td>
-                        <td className="py-4 px-4 text-[11px] text-[#c7fffe]/40 font-mono">
-                          {format(new Date(u.createdAt), "MMM dd yyyy")}
+                        <td className="py-3.5 px-4 text-sm text-on-surface-variant">
+                          {format(new Date(u.createdAt), "MMM d, yyyy")}
                         </td>
-                        <td className="py-4 px-4 text-right">
+                        <td className="py-3.5 px-4 text-right">
                           {u.role !== "ADMIN_ROLE" ? (
                             <button
+                              type="button"
                               onClick={() => {
                                 setUserToDelete(u._id);
                                 setIsModalOpen(true);
                               }}
-                              className="text-error hover:text-error-container transition-colors"
-                              title="Eradicate User"
+                              aria-label={`Delete ${u.name}`}
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-md text-on-surface-variant hover:bg-error-container hover:text-error transition-colors"
                             >
-                              <span className="material-symbols-outlined text-[16px]">
-                                delete_forever
+                              <span
+                                className="material-symbols-outlined text-lg"
+                                aria-hidden="true"
+                              >
+                                delete
                               </span>
                             </button>
                           ) : (
-                            <span className="text-[10px] font-label text-primary/40 uppercase tracking-widest">
-                              PROTECTED
+                            <span className="text-xs text-outline">
+                              Protected
                             </span>
                           )}
                         </td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        </div>
+          )}
+        </section>
       )}
 
+      {/* Appointments View */}
       {isAppointmentsView && (
-        <div className="grid grid-cols-1 gap-6">
-          <div className="col-span-1 bg-surface-container-low p-6 border border-[#c7fffe]/5 relative overflow-hidden">
-            <div className="flex flex-col md:flex-row justify-between md:items-center mb-8 gap-4">
-              <div>
-                <h3 className="text-xl font-headline font-bold text-[#c7fffe] uppercase tracking-widest">
-                  Global Appointments Trace
-                </h3>
-                <p className="text-[10px] text-[#c7fffe]/40 tracking-widest font-label uppercase">
-                  Monitor and verify all system bookings
-                </p>
-              </div>
-              <div className="flex divide-x divide-outline-variant/20 border border-outline-variant/30 rounded-sm">
-                {["ALL", "PENDING", "APPROVED", "REJECTED"].map((status) => (
-                  <button
-                    key={status}
-                    onClick={() => setStatusFilter(status)}
-                    className={`px-4 py-2 text-[10px] font-bold tracking-widest uppercase transition-colors ${statusFilter === status ? "bg-primary text-on-primary" : "text-outline-variant hover:text-[#c7fffe] bg-transparent"}`}
-                  >
-                    {status}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="border-b border-[#c7fffe]/10">
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      REF ID
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      STUDENT & FACULTY
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      AGENDA LOG
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      DATE & TIME
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline text-right">
-                      STATUS
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#c7fffe]/5">
-                  {loading && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {["ALL", "PENDING", "APPROVED", "REJECTED"].map((status) => {
+              const active = statusFilter === status;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setStatusFilter(status)}
+                  className={`h-10 px-4 rounded-full text-sm font-medium border transition-colors ${
+                    active
+                      ? "bg-primary-container text-on-primary-container border-primary/30"
+                      : "bg-surface-container-low text-on-surface-variant border-outline-variant hover:bg-surface-container-high hover:text-on-surface"
+                  }`}
+                >
+                  {status === "ALL" ? "All" : statusLabel(status)}
+                </button>
+              );
+            })}
+          </div>
+
+          {loading ? (
+            <CardSkeleton count={4} />
+          ) : (
+            <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card overflow-hidden">
+              <div className="overflow-x-auto max-h-[70vh]">
+                <table className="w-full text-left border-collapse">
+                  <thead className="sticky top-0 bg-surface-container border-b border-outline-variant z-10">
                     <tr>
-                      <td
-                        colSpan="5"
-                        className="py-8 text-center text-[10px] text-[#c7fffe]/40 font-headline uppercase animate-pulse"
-                      >
-                        Scanning Timelines...
-                      </td>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Student
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Faculty
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Agenda
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Date & time
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant text-right">
+                        Status
+                      </th>
                     </tr>
-                  )}
-                  {!loading && filteredAppointments.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan="5"
-                        className="py-8 text-center text-[10px] text-[#c7fffe]/40 font-headline uppercase"
-                      >
-                        No Appointments Matching Query.
-                      </td>
-                    </tr>
-                  )}
-                  {!loading &&
-                    filteredAppointments.map((app) => (
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant">
+                    {filteredAppointments.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan="5"
+                          className="py-8 text-center text-sm text-on-surface-variant"
+                        >
+                          No appointments match this filter.
+                        </td>
+                      </tr>
+                    )}
+                    {filteredAppointments.map((app) => (
                       <tr
                         key={app._id}
-                        className="group hover:bg-[#c7fffe]/5 transition-colors"
+                        className="hover:bg-surface-container-high/50 transition-colors"
                       >
-                        <td className="py-4 px-4 text-[11px] font-mono text-[#c7fffe]">
-                          #{app._id.substring(0, 8)}
+                        <td className="py-3.5 px-4 text-sm font-medium text-on-surface">
+                          {app.studentId?.name || "—"}
                         </td>
-                        <td className="py-4 px-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="text-[12px] font-bold text-[#c7fffe] uppercase tracking-tight">
-                              {app.studentId?.name}
-                            </span>
-                            <span className="text-[10px] font-label text-secondary uppercase tracking-widest">
-                              TO: Prof. {app.facultyId?.name}
-                            </span>
-                          </div>
+                        <td className="py-3.5 px-4 text-sm text-on-surface-variant">
+                          {app.facultyId?.name || "—"}
                         </td>
-                        <td className="py-4 px-4 text-[11px] text-[#c7fffe]/60 font-body uppercase max-w-[200px] truncate">
-                          {app.agenda || "N/A"}
+                        <td className="py-3.5 px-4 text-sm text-on-surface-variant max-w-[220px] truncate">
+                          {app.agenda || "No agenda"}
                         </td>
-                        <td className="py-4 px-4 text-[11px] text-[#c7fffe]/40 font-mono">
+                        <td className="py-3.5 px-4 text-sm text-on-surface-variant">
                           {app.slotId
-                            ? format(
-                                new Date(app.slotId.startTime),
-                                "MMM dd, yyyy _ HH:mm",
-                              )
-                            : "UNK_TIME"}
+                            ? formatFriendlyDate(app.slotId.startTime)
+                            : "—"}
                         </td>
-                        <td className="py-4 px-4 text-right">
-                          <span
-                            className={`text-[9px] px-2 py-1 border uppercase font-bold tracking-widest ${
-                              app.status === "APPROVED"
-                                ? "border-[#c7fffe]/20 text-[#c7fffe]/80 bg-[#c7fffe]/10"
-                                : app.status === "PENDING"
-                                  ? "border-secondary/20 text-secondary bg-secondary/10"
-                                  : "border-error/20 text-error bg-error/10"
-                            }`}
-                          >
-                            {app.status}
-                          </span>
+                        <td className="py-3.5 px-4 text-right">
+                          <StatusChip status={app.status} />
                         </td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isIssuesView && (
-        <div className="grid grid-cols-1 gap-6">
-          <div className="col-span-1 bg-surface-container-low p-6 border border-[#c7fffe]/5 relative overflow-hidden">
-            <div className="flex justify-between items-center mb-8">
-              <div>
-                <h3 className="text-xl font-headline font-bold text-[#c7fffe] uppercase tracking-widest">
-                  System Issue Registry
-                </h3>
-                <p className="text-[10px] text-[#c7fffe]/40 tracking-widest font-label uppercase">
-                  Resolve reported anomalies and grievances
-                </p>
+                  </tbody>
+                </table>
               </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#c7fffe]/10">
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      REPORTER
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      SUBJECT & CATEGORY
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      URGENCY
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      STATUS
-                    </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline text-right">
-                      ACTION
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#c7fffe]/5">
-                  {loading && (
+          )}
+        </section>
+      )}
+
+      {/* Issues View */}
+      {isIssuesView && (
+        <section>
+          {loading ? (
+            <CardSkeleton count={4} />
+          ) : (
+            <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card overflow-hidden">
+              <div className="overflow-x-auto max-h-[70vh]">
+                <table className="w-full text-left border-collapse">
+                  <thead className="sticky top-0 bg-surface-container border-b border-outline-variant z-10">
                     <tr>
-                      <td
-                        colSpan="5"
-                        className="py-8 text-center text-[10px] text-[#c7fffe]/40 font-headline uppercase animate-pulse"
-                      >
-                        Scanning Logs...
-                      </td>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Reporter
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Subject
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                        Urgency
+                      </th>
+                      <th className="py-3 px-4 text-xs font-medium text-on-surface-variant text-right">
+                        Status
+                      </th>
                     </tr>
-                  )}
-                  {!loading && issues.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan="5"
-                        className="py-8 text-center text-[10px] text-[#c7fffe]/40 font-headline uppercase"
-                      >
-                        No Active Issues Detected.
-                      </td>
-                    </tr>
-                  )}
-                  {!loading &&
-                    issues.map((issue) => (
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant">
+                    {issues.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan="4"
+                          className="py-8 text-center text-sm text-on-surface-variant"
+                        >
+                          No reported problems.
+                        </td>
+                      </tr>
+                    )}
+                    {issues.map((issue) => (
                       <tr
                         key={issue._id}
-                        className="group hover:bg-[#c7fffe]/5 transition-colors"
+                        className="hover:bg-surface-container-high/50 transition-colors"
                       >
-                        <td className="py-4 px-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="text-[12px] font-bold text-[#c7fffe] uppercase">
-                              {issue.reporter?.name}
-                            </span>
-                            <span className="text-[9px] font-label text-secondary uppercase tracking-widest">
-                              {issue.reporter?.role}
-                            </span>
-                          </div>
+                        <td className="py-3.5 px-4">
+                          <p className="text-sm font-medium text-on-surface">
+                            {issue.reporter?.name || "User"}
+                          </p>
+                          <p className="text-xs text-on-surface-variant">
+                            {roleLabel(issue.reporter?.role || "")}
+                          </p>
                         </td>
-                        <td className="py-4 px-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="text-[12px] font-bold text-[#c7fffe] uppercase">
-                              {issue.subject}
-                            </span>
-                            <span className="text-[9px] font-label text-[#c7fffe]/40 uppercase tracking-widest">
-                              {issue.category}
-                            </span>
-                          </div>
+                        <td className="py-3.5 px-4">
+                          <p className="text-sm font-medium text-on-surface">
+                            {issue.subject}
+                          </p>
+                          <p className="text-xs text-on-surface-variant">
+                            {issue.category}
+                          </p>
                         </td>
-                        <td className="py-4 px-4">
+                        <td className="py-3.5 px-4">
                           <span
-                            className={`text-[9px] px-2 py-0.5 border uppercase font-bold tracking-widest ${
-                              issue.priority === "CRITICAL"
-                                ? "border-error text-error bg-error/10"
-                                : issue.priority === "HIGH"
-                                  ? "border-secondary text-secondary"
-                                  : "border-[#c7fffe]/20 text-[#c7fffe]/60"
+                            className={`text-xs font-medium rounded-full px-2.5 py-1 ${
+                              issue.priority === "CRITICAL" ||
+                              issue.priority === "HIGH"
+                                ? "bg-error-container text-on-error-container"
+                                : "bg-secondary-container text-on-secondary-container"
                             }`}
                           >
                             {issue.priority}
                           </span>
                         </td>
-                        <td className="py-4 px-4">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                issue.status === "RESOLVED"
-                                  ? "bg-primary"
-                                  : issue.status === "OPEN"
-                                    ? "bg-error animate-pulse"
-                                    : "bg-secondary"
-                              }`}
-                            ></span>
-                            <span className="text-[10px] font-bold text-[#c7fffe]/80 uppercase">
-                              {issue.status}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-4 px-4 text-right">
+                        <td className="py-3.5 px-4 text-right">
                           <select
+                            aria-label={`Status for ${issue.subject}`}
                             onChange={(e) =>
                               handleUpdateIssue(issue._id, e.target.value)
                             }
                             value={issue.status}
-                            className="bg-surface-container border border-outline-variant/30 text-[9px] font-bold uppercase tracking-widest p-1 text-primary focus:outline-none"
+                            className="bg-surface-container-lowest border border-outline-variant rounded-md h-10 px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
                           >
                             <option value="OPEN">Open</option>
-                            <option value="IN_PROGRESS">Processing</option>
+                            <option value="IN_PROGRESS">In progress</option>
                             <option value="RESOLVED">Resolved</option>
                             <option value="CLOSED">Closed</option>
                           </select>
                         </td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        </div>
+          )}
+        </section>
       )}
 
+      {/* Overview Dashboard */}
       {!isUsersView && !isAppointmentsView && !isIssuesView && (
-        <div className="grid grid-cols-12 gap-6">
-          {/* FACULTY_WORKLOAD (Asymmetric Bento) -> Now Real Analytics */}
-          <div className="col-span-12 lg:col-span-8 bg-surface-container-low/60 backdrop-blur-md p-6 border border-[#c7fffe]/5 chamfer-tr relative group">
-            <div className="absolute top-0 right-0 w-16 h-16 border-t border-r border-[#c7fffe]/40 -mr-1 -mt-1 opacity-20 group-hover:opacity-100 transition-opacity"></div>
-            <div className="flex justify-between items-start mb-8">
-              <div>
-                <h3 className="text-2xl font-headline font-bold text-[#c7fffe] uppercase tracking-tight">
-                  System Analytics Overview
-                </h3>
-                <p className="text-[10px] text-[#c7fffe]/40 tracking-[0.2em] font-label uppercase mt-1">
-                  Aggregated Usage Statistics
-                </p>
-              </div>
-              <span className="material-symbols-outlined text-[#c7fffe]/40">
-                analytics
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-4 h-64 relative">
-              <div className="bg-[#c7fffe]/5 p-6 border-l-2 border-primary flex flex-col justify-end">
-                <span className="text-[10px] font-label tracking-widest text-[#c7fffe]/60 uppercase">
-                  Total Students
-                </span>
-                <span className="text-5xl font-headline font-bold text-primary">
-                  {loading ? "--" : stats.students}
-                </span>
-              </div>
-              <div className="bg-[#c7fffe]/5 p-6 border-l-2 border-secondary flex flex-col justify-end">
-                <span className="text-[10px] font-label tracking-widest text-[#c7fffe]/60 uppercase">
-                  Total Faculty
-                </span>
-                <span className="text-5xl font-headline font-bold text-secondary">
-                  {loading ? "--" : stats.faculty}
-                </span>
-              </div>
-              <div className="bg-[#c7fffe]/5 p-6 border-l-2 border-error flex flex-col justify-end">
-                <span className="text-[10px] font-label tracking-widest text-[#c7fffe]/60 uppercase">
-                  Pending Validation
-                </span>
-                <span className="text-5xl font-headline font-bold text-error">
-                  {loading ? "--" : stats.pending}
-                </span>
-              </div>
-              <div className="bg-[#c7fffe]/5 p-6 border-l-2 border-[#c7fffe] flex flex-col justify-end">
-                <span className="text-[10px] font-label tracking-widest text-[#c7fffe]/60 uppercase">
-                  Gross Appointments
-                </span>
-                <span className="text-5xl font-headline font-bold text-[#c7fffe]">
-                  {loading ? "--" : stats.appointments}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* SYSTEM_UPTIME (Segmented Rings) */}
-          <div className="col-span-12 lg:col-span-4 bg-surface-container-low/60 backdrop-blur-md p-6 border border-[#c7fffe]/5 chamfer-tr relative overflow-hidden">
-            <div className="relative z-10">
-              <h3 className="text-2xl font-headline font-bold text-[#c7fffe] uppercase tracking-tight">
-                Session Lifecycle
-              </h3>
-              <p className="text-[10px] text-[#c7fffe]/40 tracking-[0.2em] font-label uppercase mt-1">
-                Status Distribution Matrix
+        <div className="space-y-6">
+          {/* Top row: 4 summary numbers */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5">
+              <p className="text-sm text-on-surface-variant">Users</p>
+              <p className="text-3xl font-bold text-on-surface mt-1">
+                {loading ? "—" : stats.students + stats.faculty}
               </p>
             </div>
-            <div className="mt-8 space-y-6">
-              {/* Approved Distribution */}
-              <div className="space-y-2">
-                <div className="flex justify-between text-[10px] font-label">
-                  <span className="text-primary uppercase tracking-widest font-bold">
-                    Approved / Confirmed
-                  </span>
-                  <span className="text-primary font-mono">
-                    {stats.appointments > 0
-                      ? ((stats.approved / stats.appointments) * 100).toFixed(1)
-                      : "0.0"}
-                    %
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-surface-container-highest/30">
-                  <div
-                    className="h-full bg-primary transition-all duration-1000"
-                    style={{
-                      width: `${stats.appointments > 0 ? (stats.approved / stats.appointments) * 100 : 0}%`,
-                    }}
-                  ></div>
-                </div>
-              </div>
-
-              {/* Pending Distribution */}
-              <div className="space-y-2">
-                <div className="flex justify-between text-[10px] font-label">
-                  <span className="text-secondary uppercase tracking-widest font-bold">
-                    Pending Review
-                  </span>
-                  <span className="text-secondary font-mono">
-                    {stats.appointments > 0
-                      ? ((stats.pending / stats.appointments) * 100).toFixed(1)
-                      : "0.0"}
-                    %
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-surface-container-highest/30">
-                  <div
-                    className="h-full bg-secondary transition-all duration-1000"
-                    style={{
-                      width: `${stats.appointments > 0 ? (stats.pending / stats.appointments) * 100 : 0}%`,
-                    }}
-                  ></div>
-                </div>
-              </div>
-
-              {/* Rejected Distribution */}
-              <div className="space-y-2">
-                <div className="flex justify-between text-[10px] font-label">
-                  <span className="text-error uppercase tracking-widest font-bold">
-                    Rejected / Purged
-                  </span>
-                  <span className="text-error font-mono">
-                    {stats.appointments > 0
-                      ? ((stats.rejected / stats.appointments) * 100).toFixed(1)
-                      : "0.0"}
-                    %
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-surface-container-highest/30">
-                  <div
-                    className="h-full bg-error transition-all duration-1000"
-                    style={{
-                      width: `${stats.appointments > 0 ? (stats.rejected / stats.appointments) * 100 : 0}%`,
-                    }}
-                  ></div>
-                </div>
-              </div>
-
-              {/* System Health Note */}
-              <div className="pt-4 border-t border-outline-variant/10 mt-6">
-                <div className="flex items-center gap-3 text-on-surface-variant/40">
-                  <span className="material-symbols-outlined text-sm">
-                    info
-                  </span>
-                  <p className="text-[9px] font-label uppercase leading-tight tracking-tighter">
-                    Monitor the 'Pending' index. A rate above 30% indicates
-                    potential communication bottlenecks between faculty and
-                    students.
-                  </p>
-                </div>
-              </div>
+            <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5">
+              <p className="text-sm text-on-surface-variant">Faculty</p>
+              <p className="text-3xl font-bold text-primary mt-1">
+                {loading ? "—" : stats.faculty}
+              </p>
+            </div>
+            <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5">
+              <p className="text-sm text-on-surface-variant">
+                Appointments this week
+              </p>
+              <p className="text-3xl font-bold text-on-surface mt-1">
+                {loading ? "—" : appointmentsThisWeek}
+              </p>
+            </div>
+            <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5">
+              <p className="text-sm text-on-surface-variant">
+                Open problem reports
+              </p>
+              <p className="text-3xl font-bold text-tertiary mt-1">
+                {loading ? "—" : openReportsCount}
+              </p>
             </div>
           </div>
 
-          {/* SYNC_OVERVIEW TABLE (Recent snippet) */}
-          <div className="col-span-12 bg-surface-container-low p-6 border border-[#c7fffe]/5 relative overflow-hidden mt-6">
-            <div className="flex justify-between items-center mb-8">
+          {/* Horizontal bar lists: Departments & Faculty workload */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <section className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5 space-y-4">
               <div>
-                <h3 className="text-xl font-headline font-bold text-[#c7fffe] uppercase tracking-widest">
-                  Recent Activity Streams
-                </h3>
-                <p className="text-[10px] text-[#c7fffe]/40 tracking-widest font-label uppercase">
-                  5 Most Recent Requests
+                <h2 className="text-xl font-semibold text-on-surface">
+                  Appointments by department
+                </h2>
+                <p className="text-sm text-on-surface-variant">
+                  Total requests across departments
                 </p>
               </div>
+              {departmentBars.length === 0 ? (
+                <p className="text-sm text-on-surface-variant py-4">
+                  No department data yet.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {departmentBars.map((item) => (
+                    <div key={item.label} className="space-y-1">
+                      <div className="flex justify-between text-sm">
+                        <span className="font-medium text-on-surface truncate">
+                          {item.label}
+                        </span>
+                        <span className="text-on-surface-variant shrink-0">
+                          {item.value}
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-full bg-surface-container-high overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all duration-300"
+                          style={{ width: `${item.pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-5 space-y-4">
+              <div>
+                <h2 className="text-xl font-semibold text-on-surface">
+                  Faculty workload
+                </h2>
+                <p className="text-sm text-on-surface-variant">
+                  Appointments per faculty member
+                </p>
+              </div>
+              {workloadBars.length === 0 ? (
+                <p className="text-sm text-on-surface-variant py-4">
+                  No workload data yet.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {workloadBars.map((item) => (
+                    <div key={item.label} className="space-y-1">
+                      <div className="flex justify-between text-sm">
+                        <span className="font-medium text-on-surface truncate">
+                          {item.label}
+                        </span>
+                        <span className="text-on-surface-variant shrink-0">
+                          {item.value}
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-full bg-surface-container-high overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all duration-300"
+                          style={{ width: `${item.pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Recent appointments table */}
+          <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card overflow-hidden">
+            <div className="px-5 py-4 border-b border-outline-variant">
+              <h2 className="text-xl font-semibold text-on-surface">
+                Recent appointments
+              </h2>
+              <p className="text-sm text-on-surface-variant">
+                Latest 5 requests across the university
+              </p>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="border-b border-[#c7fffe]/10">
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      REF ID
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-surface-container border-b border-outline-variant">
+                  <tr>
+                    <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                      Student
                     </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      STUDENT & FACULTY
+                    <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                      Faculty
                     </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline">
-                      DATE & TIME
+                    <th className="py-3 px-4 text-xs font-medium text-on-surface-variant">
+                      Date & time
                     </th>
-                    <th className="pb-4 px-4 text-[10px] font-bold text-[#c7fffe]/40 uppercase tracking-widest font-headline text-right">
-                      STATUS
+                    <th className="py-3 px-4 text-xs font-medium text-on-surface-variant text-right">
+                      Status
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#c7fffe]/5">
+                <tbody className="divide-y divide-outline-variant">
                   {loading && (
                     <tr>
                       <td
                         colSpan="4"
-                        className="py-8 text-center text-[10px] text-[#c7fffe]/40 font-headline uppercase animate-pulse"
+                        className="py-8 text-center text-sm text-on-surface-variant"
                       >
-                        Loading Streams...
+                        Loading…
                       </td>
                     </tr>
                   )}
@@ -764,9 +874,9 @@ const AdminDashboard = () => {
                     <tr>
                       <td
                         colSpan="4"
-                        className="py-8 text-center text-[10px] text-[#c7fffe]/40 font-headline uppercase"
+                        className="py-8 text-center text-sm text-on-surface-variant"
                       >
-                        No Real-time Activity
+                        No appointments yet.
                       </td>
                     </tr>
                   )}
@@ -774,45 +884,21 @@ const AdminDashboard = () => {
                     appointments.map((app) => (
                       <tr
                         key={app._id}
-                        className="group hover:bg-[#c7fffe]/5 transition-colors"
+                        className="hover:bg-surface-container-high/50 transition-colors"
                       >
-                        <td className="py-4 px-4 text-[11px] font-mono text-[#c7fffe]">
-                          #{app._id.substring(0, 8)}
+                        <td className="py-3.5 px-4 text-sm font-medium text-on-surface">
+                          {app.studentId?.name || "—"}
                         </td>
-                        <td className="py-4 px-4">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[12px] font-bold text-[#c7fffe] uppercase tracking-tight">
-                              {app.studentId?.name}
-                            </span>
-                            <span className="material-symbols-outlined text-[10px] text-[#c7fffe]/40 mx-2">
-                              arrow_forward
-                            </span>
-                            <span className="text-[10px] font-label text-secondary uppercase tracking-widest">
-                              Prof. {app.facultyId?.name}
-                            </span>
-                          </div>
+                        <td className="py-3.5 px-4 text-sm text-on-surface-variant">
+                          {app.facultyId?.name || "—"}
                         </td>
-                        <td className="py-4 px-4 text-[11px] text-[#c7fffe]/40 font-mono">
+                        <td className="py-3.5 px-4 text-sm text-on-surface-variant">
                           {app.slotId
-                            ? format(
-                                new Date(app.slotId.startTime),
-                                "MMM dd, yyyy _ HH:mm",
-                              )
-                            : "UNK_TIME"}
+                            ? formatFriendlyDate(app.slotId.startTime)
+                            : "—"}
                         </td>
-                        <td className="py-4 px-4 text-right">
-                          <span
-                            className={`text-[10px] flex items-center justify-end gap-2 font-bold tracking-widest ${
-                              app.status === "APPROVED"
-                                ? "text-[#c7fffe]"
-                                : "text-secondary"
-                            }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 ${app.status === "APPROVED" ? "bg-[#c7fffe]" : "bg-secondary animate-pulse"}`}
-                            ></span>
-                            {app.status}
-                          </span>
+                        <td className="py-3.5 px-4 text-right">
+                          <StatusChip status={app.status} />
                         </td>
                       </tr>
                     ))}
@@ -823,27 +909,17 @@ const AdminDashboard = () => {
         </div>
       )}
 
-      {/* System Footer Metadata */}
-      <footer className="mt-8 pt-8 border-t border-[#c7fffe]/5 flex justify-between items-center text-[8px] font-label tracking-widest text-[#c7fffe]/20 uppercase">
-        <div>UNIMEET FACULTY APPOINTMENT SYSTEM // v1.0.0</div>
-        <div className="flex gap-6">
-          <span className="hidden md:inline">COORD: 34.22.09.11</span>
-          <span>STATUS: SECURE</span>
-          <span className="hidden md:inline">ENCRYPT: AES-256-GCM</span>
-        </div>
-      </footer>
-      {/* Action Modals */}
-      <NexusModal
+      <Modal
         isOpen={isModalOpen}
         onClose={() => {
           setIsModalOpen(false);
           setUserToDelete(null);
         }}
         onConfirm={handleDeleteUser}
-        title="Confirm Deletion"
-        message="CRITICAL ACTION: Are you sure you want to permanently delete this user and all associated timeline data? This operation cannot be reversed."
-        confirmText="DELETE"
-        cancelText="CANCEL"
+        title="Delete user"
+        message="Are you sure you want to permanently delete this user and their appointments? This cannot be undone."
+        confirmText="Delete user"
+        cancelText="Cancel"
         type="danger"
       />
     </div>

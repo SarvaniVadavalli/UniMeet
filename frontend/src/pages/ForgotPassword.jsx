@@ -11,13 +11,13 @@ const ForgotPassword = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email) return toast.error("Please enter your email");
+    if (!email) return toast.error("Please enter your email address.");
 
     setLoading(true);
     try {
       const data = await authService.forgotPassword(email);
       if (data.token) {
-        toast.success("Access token found! Redirecting...");
+        toast.success("Reset link ready. Redirecting…");
         setTimeout(() => {
           navigate(`/reset-password/${data.token}`);
         }, 1000);
@@ -25,84 +25,76 @@ const ForgotPassword = () => {
         setSubmitted(true);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Request failed");
+      toast.error(
+        err.response?.data?.message ||
+          "Couldn't process that request. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-background relative overflow-hidden pt-28">
-      <div className="fixed inset-0 scanline z-0 pointer-events-none"></div>
-
-      <main className="relative z-10 w-full max-w-lg">
-        <div className="bg-surface-container-low/80 backdrop-blur-2xl p-10 border border-outline-variant/20 shadow-2xl relative">
-          <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-primary"></div>
-          <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-primary"></div>
-
-          <header className="mb-10 text-center">
-            <h1 className="text-3xl font-headline font-bold tracking-tighter text-primary uppercase mb-2">
-              RECOVER ACCESS
+    <div className="min-h-screen flex items-center justify-center px-4 pt-24 pb-12 bg-background">
+      <main className="w-full max-w-[420px]">
+        <div className="bg-surface-container-low border border-outline-variant rounded-lg shadow-card p-6 sm:p-8">
+          <header className="mb-6">
+            <h1 className="text-2xl font-semibold text-on-surface">
+              Reset your password
             </h1>
-            <p className="text-[10px] font-label text-outline uppercase tracking-widest">
-              Identify your account to reset your password
+            <p className="text-sm text-on-surface-variant mt-1">
+              Enter your email address and we'll help you reset your password.
             </p>
           </header>
 
           {!submitted ? (
-            <form onSubmit={handleSubmit} className="space-y-8">
-              <div className="relative group">
-                <label className="block text-[10px] font-label font-bold text-outline uppercase tracking-[0.15em] mb-2 px-1">
-                  Access Identifier (Email)
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div>
+                <label
+                  htmlFor="forgot-email"
+                  className="block text-sm font-medium text-on-surface mb-1.5"
+                >
+                  Email
                 </label>
-                <div className="flex items-center bg-surface-container-highest/50 border-l-2 border-transparent group-focus-within:border-primary transition-all duration-300">
-                  <span className="material-symbols-outlined px-4 text-outline group-focus-within:text-primary">
-                    alternate_email
-                  </span>
-                  <input
-                    className="w-full bg-transparent border-none text-on-surface font-body py-4 focus:ring-0 placeholder:text-primary/60 outline-none"
-                    placeholder="user@gmail.com"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
+                <input
+                  id="forgot-email"
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-md h-11 px-3 text-base text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/30 outline-none"
+                  placeholder="you@university.edu"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full chamfer-btn bg-primary text-on-primary py-5 font-headline font-bold uppercase tracking-[0.2em] shadow-lg hover:shadow-primary/20 transition-all disabled:opacity-50"
+                className="w-full bg-primary text-on-primary rounded-md px-5 h-11 font-medium hover:opacity-90 active:opacity-80 disabled:opacity-50 transition-opacity"
               >
-                {loading ? "REQUESTING..." : "RECOVER PASSWORD"}
+                {loading ? "Sending…" : "Continue"}
               </button>
             </form>
           ) : (
-            <div className="text-center py-10 space-y-6">
-              <span className="material-symbols-outlined text-6xl text-primary animate-pulse">
-                mail
-              </span>
-              <p className="text-on-surface-variant font-body">
-                If an account exists for{" "}
-                <span className="text-primary">{email}</span>, you are being
-                redirected to the reset page.
-              </p>
-              <div className="bg-primary/5 p-4 border border-primary/20">
-                <p className="text-[10px] font-label text-primary uppercase tracking-widest">
-                  Development Mode: Check console/logs for the reset token.
-                </p>
+            <div className="py-4 space-y-3">
+              <div className="flex items-center gap-2 text-primary font-medium">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  mail
+                </span>
+                <span>Check your email</span>
               </div>
+              <p className="text-sm text-on-surface-variant">
+                If an account exists for{" "}
+                <span className="font-medium text-on-surface">{email}</span>,
+                you'll receive instructions to reset your password.
+              </p>
             </div>
           )}
 
-          <div className="mt-8 text-center">
-            <Link
-              to="/login"
-              className="text-[10px] font-label text-outline hover:text-primary uppercase tracking-widest transition-colors"
-            >
-              Return to UniMeet
+          <p className="mt-6 text-sm text-center">
+            <Link to="/login" className="text-primary font-medium hover:underline">
+              Back to sign in
             </Link>
-          </div>
+          </p>
         </div>
       </main>
     </div>
